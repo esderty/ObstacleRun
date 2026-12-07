@@ -1,7 +1,7 @@
 """Режимы обзора и преобразование ввода в направление движения."""
 
 from enum import Enum
-from math import cos, exp, radians, sin, sqrt
+from math import atan2, cos, degrees, exp, hypot, radians, sin, sqrt
 
 from panda3d.core import NodePath, Point3, Vec3
 
@@ -23,6 +23,10 @@ class CameraRig:
         self.finish_y = finish_y
         self.turning_route = False
         self.route_heading = 0.0
+        self._outgoing = {}
+        self._incoming = {}
+        self._support = None
+        self._backtracking = False
         self.configure(CameraMode.FOLLOW, settings.CAMERA_MOUSE_SENSITIVITY,
                        False, 1.0)
         self.menu_time = 0.0
@@ -44,10 +48,55 @@ class CameraRig:
         self._zoom = dict.fromkeys(CameraMode, 1.0)
         self.snap_to(position)
 
-    def set_route(self, finish_y, turning, heading=0.0):
+    def set_route(self, finish_y, turning, platforms, links):
         self.finish_y = finish_y
         self.turning_route = turning
-        self.route_heading = heading
+        self._support = None
+        self._backtracking = False
+        self._outgoing = {platform: [] for platform in platforms}
+        self._incoming = {platform: [] for platform in platforms}
+        for source, target in links:
+            a, b = platforms[source], platforms[target]
+            self._outgoing[a].append(b)
+            self._incoming[b].append(a)
+
+    def anchor_route(self, support):
+        """На старте и после переноса используем ориентир текущей площадки."""
+        self._support = support
+        self._backtracking = False
+        targets = self._outgoing.get(support, ())
+        if targets:
+            self.route_heading = self._bearing(support, targets[0])
+        elif self._incoming.get(support):
+            self.route_heading = self._bearing(self._incoming[support][0], support)
+        else:
+            self.route_heading = 0.0
+
+    @staticmethod
+    def _bearing(source, target):
+        x, y = source.origin[:2]
+        tx, ty = target.origin[:2]
+        return degrees(atan2(x - tx, ty - y))
+
+    def _follow_route(self, support):
+        if support is None or support is self._support:
+            return
+        previous, self._support = self._support, support
+        if previous is None:
+            self.anchor_route(support)
+            return
+        outgoing = self._outgoing.get(support, ())
+        incoming = self._incoming.get(support, ())
+        if previous in outgoing:
+            self._backtracking = True
+        elif previous in incoming:
+            self._backtracking = False
+        candidates = incoming if self._backtracking else outgoing
+        if len(candidates) == 1:
+            self.route_heading = self._bearing(support, candidates[0])
+        elif not candidates:
+            self.route_heading = self._bearing(previous, support)
+        # На развилке сохраняем ракурс, пока игрок выбирает ветку.
 
     def cycle(self) -> None:
         modes = tuple(CameraMode)
@@ -71,32 +120,43 @@ class CameraRig:
     def movement(self, dx: int, dy: int) -> tuple[float, float]:
         if self.mode is CameraMode.OVERVIEW:
             return 0.0, 0.0
-        if self.mode is CameraMode.FOLLOW:
-            return dx, dy
-        # W следует горизонтальной проекции взгляда, D — вправо от неё.
-        forward = self.node.get_quat().get_forward()
+        orientation = self.node.get_quat(self.node.get_top())
+        forward = orientation.get_forward()
         forward.z = 0
-        if not forward.normalize():
-            return dx, dy
-        return (forward.y * dx + forward.x * dy,
-                -forward.x * dx + forward.y * dy)
+        if forward.length_squared() < 1e-6:
+            # У вертикальной камеры азимут сохраняет экранный вектор вправо.
+            right = orientation.get_right()
+            forward = Vec3(-right.y, right.x, 0)
+        forward.normalize()
+        length = max(1.0, hypot(dx, dy))
+        return ((forward.y * dx + forward.x * dy) / length,
+                (-forward.x * dx + forward.y * dy) / length)
 
     def snap_to(self, position: Point3) -> None:
         self._eye, self._focus = self._pose(position)
         self._place()
 
-    def update(self, position: Point3, dt: float, heading=None) -> None:
-        if self.turning_route and heading is not None:
-            turn = (heading - self.route_heading + 180) % 360 - 180
-            self.route_heading += turn * (1.0 - exp(-dt * 3.2))
+    def update(self, position: Point3, dt: float, support=None) -> None:
+        self._follow_route(support)
         eye, focus = self._pose(position)
         self._blend(eye, focus, dt)
 
     def _blend(self, eye, focus, dt):
         # Экспоненциальная интерполяция сохраняет темп при разном FPS.
         blend = 1.0 - exp(-settings.CAMERA_FOLLOW_RATE * dt)
-        self._eye += (eye - self._eye) * blend
+        old = self._eye - self._focus
+        new = eye - focus
+        old_yaw = atan2(old.y, old.x)
+        new_yaw = atan2(new.y, new.x)
+        turn = (new_yaw - old_yaw + radians(180)) % radians(360) - radians(180)
+        yaw = old_yaw + turn * (1.0 - exp(-settings.CAMERA_TURN_RATE * dt))
+        pitch = atan2(old.z, hypot(old.x, old.y))
+        pitch += (atan2(new.z, hypot(new.x, new.y)) - pitch) * blend
+        distance = old.length() + (new.length() - old.length()) * blend
         self._focus += (focus - self._focus) * blend
+        planar = distance * cos(pitch)
+        self._eye = self._focus + Vec3(planar * cos(yaw), planar * sin(yaw),
+                                      distance * sin(pitch))
         self._place()
 
     def update_menu(self, dt: float) -> None:
@@ -113,13 +173,12 @@ class CameraRig:
     def _pose(self, position: Point3) -> tuple[Point3, Point3]:
         zoom = self._zoom[self.mode] * self.distance
         if self.mode is CameraMode.FOLLOW:
-            yaw = radians(self.route_heading) if self.turning_route else 0
-            c, s = cos(yaw), sin(yaw)
-            def rotate(offset):
-                x, y, z = offset
-                return Vec3(c * x - s * y, s * x + c * y, z)
-            return (position + rotate(settings.CAMERA_OFFSET) * zoom,
-                    position + rotate(settings.CAMERA_FOCUS))
+            yaw = radians(self.route_heading)
+            forward = Vec3(-sin(yaw), cos(yaw), 0)
+            _, back, height = settings.CAMERA_OFFSET
+            _, lead, look_height = settings.CAMERA_FOCUS
+            return (position + (forward * back + Vec3(0, 0, height)) * zoom,
+                    position + forward * lead + Vec3(0, 0, look_height))
         if self.mode is CameraMode.OVERVIEW:
             if self.turning_route:
                 focus = position + Vec3(0, 0, .5)

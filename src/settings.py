@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 WINDOW_TITLE = "Obstacle Run"
-VERSION = "0.9.0"
+VERSION = "0.9.0.1"
 ASSET_DIRECTORY = (
     Path(sys.executable).parent if getattr(sys, "frozen", False)
     else Path(__file__).resolve().parents[1]
@@ -54,9 +54,10 @@ COIN_SPIN_SPEED = 116.0
 COIN_BOB_HEIGHT = 0.10
 COIN_BOB_PERIOD = 1.8
 
-CAMERA_OFFSET = (2.1, -8.0, 4.0)
+CAMERA_OFFSET = (0.0, -8.0, 4.0)
 CAMERA_FOCUS = (0.0, 2.1, 0.75)
 CAMERA_FOLLOW_RATE = 6.5
+CAMERA_TURN_RATE = 4.8
 CAMERA_FOV = 64
 CAMERA_ORBIT_YAW = -16.0
 CAMERA_ORBIT_ELEVATION = 25.0

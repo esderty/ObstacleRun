@@ -10,6 +10,7 @@ from panda3d.core import ClockObject
 
 from main import ObstacleRun
 from src import settings
+from src.camera import CameraMode
 from src.effects import Effect
 from src.physics import PLAYER_BOUNDS, Box
 
@@ -29,6 +30,7 @@ class StageTwoTests(unittest.TestCase):
 
     def setUp(self):
         self.keys = set()
+        self.fixed_forward = True
         self.fps = 60
         self.game.clock.set_dt(1 / self.fps)
         self.game.app.play()
@@ -39,6 +41,10 @@ class StageTwoTests(unittest.TestCase):
         self.keys.clear()
 
     def frame(self, keys="", *, jump=False):
+        rig = self.game.camera_rig
+        if getattr(self, "fixed_forward", False) and rig.mode is CameraMode.FOLLOW:
+            # Сценарии физики 1-1 используют мировой курс для старых координат.
+            rig.node.set_h(0)
         keys = set(keys)
         for key in self.keys - keys:
             self.game.messenger.send(f"{key}-up")
@@ -96,9 +102,14 @@ class StageTwoTests(unittest.TestCase):
                     self.restart_with_key()
                     self.begin()
                     platform = self.stand_on(index)
+                    self.frame()
+                    heading = self.game.player.heading
+                    route_heading = self.game.camera_rig.route_heading
                     minimum, maximum = float("inf"), -float("inf")
                     for _ in range(ceil(platform.period * fps)):
                         self.frame()
+                        self.assertEqual(self.game.player.heading, heading)
+                        self.assertEqual(self.game.camera_rig.route_heading, route_heading)
                         axis = platform.motion_axis
                         self.assertIs(self.game.player.support, platform)
                         self.assertAlmostEqual(

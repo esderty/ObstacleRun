@@ -67,7 +67,6 @@ class Player:
             distance = settings.MOVE_SPEED * travel_time / length
             move_on_axis(self._position, 0, dx * distance, colliders)
             move_on_axis(self._position, 1, dy * distance, colliders)
-            self.heading = degrees(atan2(-dx, dy))
         self.boost_remaining = max(0.0, self.boost_remaining - dt)
 
         if jump and self.grounded:
@@ -86,9 +85,11 @@ class Player:
             self.vertical_speed = 0.0
 
         self.root.set_pos(*self._position)
-        moved = hypot(
-            self._position[0] - x_before, self._position[1] - y_before,
-        )
+        move_x = self._position[0] - x_before
+        move_y = self._position[1] - y_before
+        moved = hypot(move_x, move_y)
+        if moved > 1e-6:
+            self.heading = degrees(atan2(-move_x, move_y))
         if was_grounded and self.grounded:
             self._visual_distance += moved
         self._landed |= not was_grounded and self.grounded

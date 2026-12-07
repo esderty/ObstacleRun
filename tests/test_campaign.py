@@ -2,7 +2,7 @@
 
 import json
 import unittest
-from math import ceil, copysign, sqrt
+from math import ceil, copysign, hypot, sqrt
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -34,9 +34,20 @@ class RouteDriver:
 
     def controls(self, x, y):
         px, py, _ = self.player.position
-        tolerance = settings.MOVE_SPEED / self.stage.fps * .52
-        return (("d" if x - px > tolerance else "a" if px - x > tolerance else "")
-                + ("w" if y - py > tolerance else "s" if py - y > tolerance else ""))
+        dx, dy = x - px, y - py
+        if hypot(dx, dy) <= settings.MOVE_SPEED / self.stage.fps * .72:
+            return ""
+        # Выбираем экранные клавиши по фактическому ракурсу на этом кадре.
+        candidates = [("w", 0, 1), ("s", 0, -1), ("d", 1, 0), ("a", -1, 0),
+                      ("wd", 1, 1), ("wa", -1, 1), ("sd", 1, -1), ("sa", -1, -1)]
+        rig = self.game.camera_rig
+
+        def alignment(candidate):
+            _, x_key, y_key = candidate
+            mx, my = rig.movement(x_key, y_key)
+            return mx * dx + my * dy
+
+        return max(candidates, key=alignment)[0]
 
     def frame(self, keys="", *, jump=False):
         self.stage.frame(keys, jump=jump)
@@ -124,7 +135,7 @@ class RouteDriver:
         pad = self.level.pads.get(source)
         if pad is not None and pad.kind.value == "spring":
             while self.player.grounded:
-                self.frame("w")
+                self.frame(self.controls(source.origin[0], source.origin[1] + 1.2))
             aim = self._landing(target, self.player.vertical_speed, 1, 1)
             self.case.assertIsNotNone(aim, f"Трамплин {source.origin} → {index}")
         else:
@@ -233,16 +244,9 @@ class CampaignTests(unittest.TestCase):
             self.assertEqual(task_names, sorted(task.get_name() for task in
                                                 game.task_mgr.getTasks()))
             self.assertTrue(all(source not in game.audio.emitters for source in emitters))
-            if level != "islands-1":
-                rig = game.camera_rig
-                origin = rig.route_heading
-                rig.update(game.player.position, .1, origin + 90)
-                self.assertGreater(rig.route_heading - origin, 0)
-                self.assertLess(rig.route_heading - origin, 90)
-                self.assertEqual(rig.movement(0, 1), (0, 1))
             for mode in CameraMode:
                 self.assertEqual(game.camera_rig.mode, mode)
-                game.camera_rig.update(game.player.position, .1, 90)
+                game.camera_rig.update(game.player.position, .1, game.player.support)
                 self.assertGreater((game.camera_rig.node.get_pos() - game.player.position).length(), 2)
                 game._cycle_camera()
             platform = game.level.start

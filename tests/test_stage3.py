@@ -222,6 +222,7 @@ class StageThreeTests(unittest.TestCase):
         self.assertIs(player.support, deck)
 
     def test_camera_cycle_and_relative_movement(self):
+        self.driver.fixed_forward = False
         rig = self.game.camera_rig
         origins = [rig.node.get_pos()]
         for mode in (CameraMode.ORBIT, CameraMode.ISOMETRIC,

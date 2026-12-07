@@ -1,7 +1,7 @@
 """Сборка приложения Panda3D и игровой цикл."""
 
 from dataclasses import dataclass
-from math import atan2, ceil, degrees
+from math import ceil
 from pathlib import Path
 
 from direct.showbase.ShowBase import ShowBase
@@ -252,18 +252,12 @@ class ObstacleRun(ShowBase):
         self.level.reset()
         self.effects.clear()
         self._dust_delay = self._portal_delay = self._victory_remaining = 0.0
-        self._respawn()
         course = self.level.course
-        heading = 0.0
-        for start, target in course.links:
-            if start == course.spawn["platform"]:
-                sx, sy, _ = self.level.start.origin
-                tx, ty, _ = self.level.platforms[target].origin
-                heading = degrees(atan2(sx - tx, ty - sy))
-                break
-        self.player.heading = heading
+        platforms = self.level.platforms
+        links = course.links or tuple((i, i + 1) for i in range(len(platforms) - 1))
         self.camera_rig.set_route(self.level.finish.platform.origin[1],
-                                  course.layout != "linear", heading)
+                                  course.layout != "linear", platforms, links)
+        self._respawn()
         self.camera_rig.reset(self.player.position)
         self._refresh_hud(0.0)
 
@@ -276,6 +270,12 @@ class ObstacleRun(ShowBase):
         else:
             checkpoint = self.level.checkpoints[last]
             self.player.respawn(checkpoint.spawn, checkpoint.platform)
+        self._align_camera_at_spawn()
+
+    def _align_camera_at_spawn(self) -> None:
+        self.camera_rig.anchor_route(self.player.support)
+        self.player.heading = self.camera_rig.route_heading
+        self.player.traveller.root.set_h(self.player.heading)
         self.camera_rig.snap_to(self.player.position)
 
     def _cycle_camera(self) -> None:
@@ -375,8 +375,7 @@ class ObstacleRun(ShowBase):
             if self.death is None:
                 self._animate_player(dt)
             self.level.animate_details(dt)
-        heading = self.player.heading if self.death is None else None
-        self.camera_rig.update(self.player.position, dt, heading)
+        self.camera_rig.update(self.player.position, dt, self.player.support)
         self._render_art(dt if active else 0.0)
         self._refresh_hud(dt if active else 0.0)
 
@@ -558,7 +557,7 @@ class ObstacleRun(ShowBase):
                         self.progress.last_checkpoint = index
                         break
                 self.clear_input()
-                self.camera_rig.snap_to(self.player.position)
+                self._align_camera_at_spawn()
                 self.effects.emit(Effect.RESPAWN, self.player.position)
                 self.audio.play("respawn")
                 self.progress.notify("Возвращение на центральный остров")
