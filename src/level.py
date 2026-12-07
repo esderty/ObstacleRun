@@ -16,17 +16,17 @@ from src.platforms import Platform
 
 
 # X, Y, ширина, длина и высота поверхности каждой площадки.
-COURSE = (
+_SECTIONS = (
     (0.0, 0.0, 6.0, 6.0, 0.0),
     (0.4, 6.3, 4.4, 3.8, 0.28),
     (2.0, 11.3, 3.8, 3.4, 0.74),
     (-0.4, 16.3, 4.0, 3.5, 0.34),
     (-2.2, 21.5, 3.8, 3.9, 0.86),
     (0.0, 27.0, 5.6, 4.8, 1.08),
-    (0.0, 32.0, 3.8, 3.5, 1.12),
+    (0.0, 37.0, 3.8, 3.5, 1.12),
     (0.0, 37.5, 6.4, 5.8, 1.35),
-    (1.1, 43.0, 4.0, 3.5, 1.42),
-    (1.0, 48.55, 5.4, 4.8, 1.56),
+    (1.1, 43.0, 4.0, 3.5, 3.15),
+    (1.0, 48.55, 5.4, 4.8, 5.10),
     (-0.2, 54.0, 3.9, 3.6, 1.62),
     (-1.0, 59.2, 3.7, 3.7, 1.89),
     (-0.8, 65.15, 5.4, 5.4, 1.80),
@@ -46,8 +46,8 @@ COURSE = (
     (1.5, 151.60, 4.2, 4.0, 4.92),
     (2.2, 157.50, 4.2, 4.2, 4.50),
     (2.2, 163.90, 4.3, 4.1, 6.95),
-    (0.7, 169.60, 4.4, 4.2, 6.72),
-    (-1.0, 175.40, 4.4, 4.2, 6.55),
+    (0.7, 171.75, 4.4, 4.2, 6.72),
+    (-1.0, 183.00, 4.4, 4.7, 6.55),
     (-1.2, 181.60, 6.4, 5.9, 6.62),
     (-1.6, 187.80, 5.8, 4.8, 6.44),
     (-0.5, 193.50, 4.5, 4.2, 6.45),
@@ -64,6 +64,11 @@ COURSE = (
     (-0.55, 264.00, 6.6, 5.8, 8.77),
     (-1.25, 270.10, 4.6, 4.2, 8.87),
     (-2.0, 275.72, 5.8, 5.0, 8.81),
+)
+# Продлеваем трассу в двух местах, сохраняя интервалы внутри остальных секций.
+COURSE = tuple(
+    (x, y + 10 * (index >= 7) + 10 * (index >= 31), w, length, z)
+    for index, (x, y, w, length, z) in enumerate(_SECTIONS)
 )
 FALLING_PLATFORMS = (10, 11, 22, 23, 34, 43)
 CHECKPOINT_PLATFORMS = (5, 9, 14, 24, 32, 41)
@@ -89,10 +94,19 @@ COIN_LOCATIONS = (
 class Level:
     def __init__(self, parent: NodePath) -> None:
         self.root = parent.attach_new_node("level")
+        group_size = settings.TERRAIN_BATCH_SIZE
+        foundations = tuple(
+            self.root.attach_new_node(f"terrain-{start}")
+            for start in range(0, len(COURSE), group_size)
+        )
         self.platforms = tuple(
-            self._build_platform(index, x, y, width, length, top)
+            self._build_platform(index, x, y, width, length, top,
+                                 foundation_batch=foundations[index // group_size])
             for index, (x, y, width, length, top) in enumerate(COURSE)
         )
+        # Небольшие группы сохраняют пространственное отсечение трассы.
+        for foundation in foundations:
+            foundation.flatten_strong()
         self.dynamic_platforms = tuple(
             platform for platform in self.platforms
             if isinstance(platform, (MovingPlatform, FallingPlatform))
@@ -179,7 +193,7 @@ class Level:
 
     def _build_platform(
         self, index: int, x: float, y: float, width: float, length: float,
-        top: float,
+        top: float, *, foundation_batch: NodePath,
     ) -> Platform:
         position, size = (x, y, top), (width, length)
         if index in settings.PLATFORM_MOTIONS:
@@ -189,7 +203,8 @@ class Level:
             )
         if index in FALLING_PLATFORMS:
             return FallingPlatform(self.root, index, position, size)
-        return Platform(self.root, index, position, size)
+        return Platform(self.root, index, position, size,
+                        foundation_batch=foundation_batch)
 
     def _mark_start(self) -> None:
         for x in (-0.42, 0.0, 0.42):

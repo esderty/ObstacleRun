@@ -73,9 +73,14 @@ def play_extension(driver, capture=None, *, detours=False):
     pendulum(25, 0.80, 1)
     cross(26, 1.10)
     spring(27, 1.95)
-    cross(29, 1.10)
-    cross(30, -0.22)
-    beam(31, -1.0, 1)
+    driver.dock_jump(29, 1.10, board=True)
+    driver.dock_jump(30, -0.22, board=True, leave=True)
+    floor = route[31]
+    cx, cy, _ = floor.origin
+    driver.dock_jump(31, -1.0, leave=True,
+                     target_y=cy - floor.size[1] / 2 + .10)
+    driver.walk_x(cx + 2.92)
+    driver.until(lambda: player.position.y >= cy + floor.size[1] / 2 - .23, "w")
     cross(32, -0.72)
     cross(33, -0.50)
     cross(34, 0.75)
@@ -175,7 +180,7 @@ class StageThreeTests(unittest.TestCase):
                                settings.MOVE_SPEED / 60, places=5)
         self.driver.frame("s")
         self.driver.frame("s")
-        self.driver.stand_on(20, y=111.4 - 1.9)
+        self.driver.stand_on(20, y=self.game.level.platforms[20].origin[1] - 1.9)
         self.driver.frame()
         self.driver.frame("w")
         for _ in range(14):

@@ -1,5 +1,6 @@
 """Сборка приложения Panda3D и игровой цикл."""
 
+from dataclasses import dataclass
 from math import ceil
 from pathlib import Path
 
@@ -29,15 +30,22 @@ from src.player import Player
 from src.platforms import FallingPlatform, MovingPlatform
 from src.preferences import PreferencesStore
 from src.progress import RunProgress
-from src.results import FinishResult, RecordStore
+from src.results import FinishResult, Records, RecordStore
 from src.screens import Screen, Screens
 from src.ui import HUD
+
+
+@dataclass
+class Death:
+    falling: bool
+    elapsed: float = 0.0
 
 
 class ObstacleRun(ShowBase):
     def __init__(
         self, *, window_type: str | None = None,
         record_path: Path | None = None,
+        previous_record_path: Path | None = None,
         preferences_path: Path | None = None,
         audio_enabled: bool | None = None,
     ) -> None:
@@ -76,9 +84,16 @@ class ObstacleRun(ShowBase):
             self.sky.root.hide(SHADOW_MASK)
         self._dust_delay = self._portal_delay = self._victory_remaining = 0.0
         self._fall_cued = False
+        self.death: Death | None = None
         self.progress = RunProgress()
-        self.store = RecordStore(record_path or project / "records.json")
+        if record_path is None:
+            record_path = project / "records-route-08.json"
+            previous_record_path = previous_record_path or project / "records.json"
+        self.store = RecordStore(record_path)
         self.records = self.store.load()
+        self.previous_records = (RecordStore(previous_record_path).load()
+                                 if previous_record_path is not None
+                                 else Records())
         self.result: FinishResult | None = None
         camera_node = self.camera or self.render.attach_new_node("camera-rig")
         finish_y = self.level.finish.platform.origin[1]
@@ -157,7 +172,8 @@ class ObstacleRun(ShowBase):
     @property
     def _can_move(self) -> bool:
         return (self.app.current is Screen.PLAYING
-                and self.camera_rig.mode is not CameraMode.OVERVIEW)
+                and self.camera_rig.mode is not CameraMode.OVERVIEW
+                and self.death is None)
 
     def _press_movement_key(self, key: str) -> None:
         if self._can_move:
@@ -176,6 +192,7 @@ class ObstacleRun(ShowBase):
 
     def reset_run(self) -> None:
         self.audio.reset_run()
+        self.death = None
         self.progress = RunProgress()
         self.result = None
         self.clear_input()
@@ -279,12 +296,15 @@ class ObstacleRun(ShowBase):
 
     def _advance_play(self, dt: float, frame_time: float) -> None:
         self._sample_pointer()
-        active = self._can_move
+        active = self.camera_rig.mode is not CameraMode.OVERVIEW or (
+            self.death is not None
+        )
         if active:
             self.level.animate_coins(dt)
             if self.progress.started:
                 self._simulate(dt, frame_time)
-            self._animate_player(dt)
+            if self.death is None:
+                self._animate_player(dt)
             self.level.animate_details(dt)
         self.camera_rig.update(self.player.position, dt)
         self._render_art(dt if active else 0.0)
@@ -371,31 +391,28 @@ class ObstacleRun(ShowBase):
         )
         on_drop = self._platform_drop if self.audio.available else None
         self.level.update(dt, self.player.bounds, on_drop)
+        if self.death is not None:
+            self._advance_death(dt)
+            return True
         blocked = self.player.step(dt, movement, jump, self.level.platforms)
         if self.player.jumped:
             self.audio.play("jump")
         body = self.player.bounds
         hazard = None if blocked else self.level.hit_hazard(body)
         if blocked or hazard is not None:
-            self.progress.hits += 1
             if blocked:
                 self.audio.play("impact")
             elif isinstance(hazard, Pendulum):
                 self.audio.play("pendulum_hit")
             else:
                 self.audio.play("beam_hit")
-            self._respawn()
-            self.effects.emit(Effect.RESPAWN, self.player.position)
-            self.audio.play("respawn")
+            self._begin_death(falling=False)
             return True
         if not self._fall_cued and body.minimum[2] < settings.AUDIO_FALL_HEIGHT:
             self._fall_cued = True
             self.audio.play("fall")
         if body.minimum[2] < settings.FALL_LIMIT:
-            self.progress.falls += 1
-            self._respawn()
-            self.effects.emit(Effect.RESPAWN, self.player.position)
-            self.audio.play("respawn")
+            self._begin_death(falling=True)
             return True
 
         support = self.player.support
@@ -435,6 +452,43 @@ class ObstacleRun(ShowBase):
             self.app.celebrate()
             self.audio.victory(self.result.new_record)
         return False
+
+    def _begin_death(self, *, falling: bool) -> None:
+        if self.death is not None:
+            return
+        self.death = Death(falling)
+        self.progress.started = True
+        if falling:
+            self.progress.falls += 1
+        else:
+            self.progress.hits += 1
+        self.clear_input()
+        self.player.support = None
+        self.player.boost_remaining = 0.0
+        self.player.traveller.fall_away(0.0, 0.0, falling=falling)
+
+    def _advance_death(self, dt: float) -> None:
+        death = self.death
+        previous = death.elapsed
+        death.elapsed += dt
+        vanish = settings.DEATH_VANISH_TIME
+        duration = settings.DEATH_TRANSITION_TIME
+        traveller = self.player.traveller
+        if death.elapsed < vanish:
+            traveller.fall_away(dt, death.elapsed / vanish,
+                                falling=death.falling)
+            if previous < .26 <= death.elapsed:
+                origin = traveller.root.get_pos(self.render) + Vec3(0, 0, .6)
+                self.effects.emit(Effect.VANISH, origin)
+            return
+        if previous < vanish:
+            self._respawn()
+            self.effects.emit(Effect.RESPAWN, self.player.position)
+            self.audio.play("respawn")
+        appearance = min(1.0, (death.elapsed - vanish) / (duration - vanish))
+        traveller.appear(appearance)
+        if appearance == 1.0:
+            self.death = None
 
     def _platform_drop(self, platform) -> None:
         if platform.root.get_distance(self.player.root) < 9:

@@ -191,7 +191,7 @@ class Screens:
 
     def request_clear_records(self) -> None:
         if self.current is Screen.RECORDS and self.game.records.completions:
-            message = "Время, монеты, медаль и число прохождений обнулятся."
+            message = "Результаты текущей редакции трассы обнулятся."
             self._confirm("Сбросить рекорды?", message,
                           "Сбросить рекорды", self._clear_records)
 

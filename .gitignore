@@ -3,5 +3,7 @@ __pycache__/
 *.py[cod]
 /records.json
 /.records.json.*.tmp
+/records-route-08.json
+/.records-route-08.json.*.tmp
 /settings.json
 /.settings.json.*.tmp

@@ -165,6 +165,8 @@ class Menus:
     def _records(self, app):
         self._panel("Личные рекорды")
         records = app.game.records
+        previous = app.game.previous_records
+        self._label("Трасса 0.8.0", -1.08, .50, .038, color=TEAL)
         coins = len(app.game.level.coins)
         metrics = (
             ("Лучшее время", format_time(records.best_time)),
@@ -184,13 +186,21 @@ class Menus:
         for index, medal in enumerate(Medal):
             x = -0.78 + index * 0.76
             if medal is records.best_medal:
-                rectangle(self.page, (x - 0.31, x + 0.31, -0.48, -0.032), CARD)
-                rectangle(self.page, (x - 0.31, x + 0.31, -0.48, -0.469), TEAL)
-            medal_badge(self.page, medal, x, -0.205, 0.175)
-            self._label(medal.label, x, -0.406, 0.043,
+                rectangle(self.page, (x - 0.31, x + 0.31, -0.40, -0.032), CARD)
+                rectangle(self.page, (x - 0.31, x + 0.31, -0.40, -0.389), TEAL)
+            medal_badge(self.page, medal, x, -0.167, 0.145)
+            self._label(medal.label, x, -0.344, 0.043,
                         color=MEDAL_COLORS[medal], align=TextNode.A_center)
+        if previous.completions:
+            self._label("Предыдущая редакция трассы", -1.08, -.462, .039,
+                        color=TEAL)
+            archive = (f"{format_time(previous.best_time)}  ·  "
+                       f"Монеты {previous.most_coins}/{coins}  ·  "
+                       f"{previous.best_medal.label}  ·  "
+                       f"Прохождений {previous.completions}")
+            self._label(archive, -1.08, -.519, .040, color=MUTED)
         if app.message:
-            self._label(app.message, -1.08, -0.555, 0.042, color=WARNING)
+            self._label(app.message, -1.08, -.585, .038, color=WARNING)
         self._button("Назад", app.back, -1.08, -0.675, 0.53)
         if records.completions:
             self._button("Сбросить рекорды", app.request_clear_records,
@@ -211,7 +221,7 @@ class Menus:
             self._label(action, -0.68, z - 0.015, 0.041)
         items = (
             ("Бирюзовый", "Обычный настил", TEAL),
-            ("Синий", "Движущийся настил\nСтрелки ускоряют",
+            ("Синий", "Движущиеся настилы\nи ускорители",
              (0.48, 0.72, 1, 1)),
             ("Янтарный", "Падающий настил", GOLD),
             ("Фиолетовый", "Трамплин подбрасывает", (0.82, 0.65, 1, 1)),

@@ -1,6 +1,6 @@
 """Парящие площадки и их перемещение между подшагами физики."""
 
-from math import sin, tau
+from math import cos, pi, sin, tau
 from random import Random
 
 from panda3d.core import LineSegs, NodePath, Vec3
@@ -29,6 +29,7 @@ class Platform:
         self, parent: NodePath, index: int,
         origin: tuple[float, float, float], size: tuple[float, float],
         color: tuple[float, float, float, float] = DECK,
+        *, foundation_batch: NodePath | None = None,
     ) -> None:
         self.origin = origin
         self.size = size
@@ -50,7 +51,10 @@ class Platform:
                 SHADOW_MASK,
             )
         self._mark_edges(foundation, width, length, natural)
-        foundation.flatten_strong()
+        if foundation_batch is None:
+            foundation.flatten_strong()
+        else:
+            foundation.wrt_reparent_to(foundation_batch)
         self.vegetation = platform_details(
             self.root, size, palette, rng, rich=index < 7 or index >= 33,
         )
@@ -100,7 +104,9 @@ class Platform:
 class MovingPlatform(Platform):
     def __init__(self, parent, index, origin, size, motion) -> None:
         super().__init__(parent, index, origin, size, BLUE)
-        self.motion_axis, self.amplitude, self.period = motion
+        axis, amplitude, period, *dock = motion
+        self.motion_axis, self.amplitude, self.period = axis, amplitude, period
+        self.dwell, self.direction = dock or (0, 1)
         self.elapsed = 0.0
         self.markers = self.root.attach_new_node("motion-arrows")
         self.markers.set_light_off()
@@ -108,6 +114,24 @@ class MovingPlatform(Platform):
         for side in (-1, 1):
             self._make_arrow(side)
         self.markers.flatten_strong()
+        if self.dwell:
+            self._make_guide(parent)
+
+    def _make_guide(self, parent):
+        rail = LineSegs("dock-guide")
+        rail.set_thickness(2)
+        rail.set_color(.38, .78, .91, 1)
+        for segment in range(10):
+            point = [self.size[0] * .58, 0, -.55]
+            start = -self.amplitude + segment * self.amplitude / 5
+            point[self.motion_axis] += start
+            rail.move_to(*point)
+            point[self.motion_axis] += self.amplitude * .12
+            rail.draw_to(*point)
+        guide = parent.attach_new_node(rail.create())
+        guide.set_pos(*self.origin)
+        guide.set_light_off()
+        guide.hide(SHADOW_MASK)
 
     def _make_arrow(self, side):
         color = (.66, .90, .98, 1)
@@ -129,7 +153,17 @@ class MovingPlatform(Platform):
 
     def update(self, dt: float, _player_bounds: Box) -> None:
         self.elapsed = (self.elapsed + dt) % self.period
-        self._move_to(self.amplitude * sin(tau * self.elapsed / self.period))
+        self._move_to(self.offset_at(self.elapsed))
+
+    def offset_at(self, elapsed: float) -> float:
+        if not self.dwell:
+            return self.amplitude * sin(tau * elapsed / self.period)
+        # Косинус подходит к обоим причалам с нулевой скоростью.
+        leg = (elapsed / self.period + .25) % 1 * 2
+        travel = (leg % 1 - self.dwell) / (1 - 2 * self.dwell)
+        travel = max(0.0, min(1.0, travel))
+        direction = self.direction if leg >= 1 else -self.direction
+        return direction * self.amplitude * cos(pi * travel)
 
     def animate(self):
         alpha = .60 + .35 * abs(sin(tau * self.elapsed / self.period))

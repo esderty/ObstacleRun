@@ -1,6 +1,7 @@
 """Проверки геометрии, анимаций, качества и времени жизни эффектов."""
 
 import unittest
+from math import pi
 from pathlib import Path
 from random import Random
 from tempfile import TemporaryDirectory
@@ -39,6 +40,9 @@ class SceneGeometryTests(unittest.TestCase):
         root = NodePath("player-collision")
         self.addCleanup(root.remove_node)
         traveller = Traveller(root)
+        pivots = [(traveller.torso, .59), (traveller.head, .46)]
+        pivots.extend((elbow, -.172) for _, elbow in traveller.arms)
+        pivots.extend((knee, -.231) for _, knee in traveller.legs)
         for expected, distance, grounded, speed, landed, win in (
             (Motion.IDLE, 0, True, 0, False, False),
             (Motion.RUN, .12, True, 0, False, False),
@@ -52,6 +56,8 @@ class SceneGeometryTests(unittest.TestCase):
             self.assertIs(traveller.state, expected)
             self.assertEqual(root.get_pos(), Point3())
             self.assertEqual(root.get_h(), 0)
+            for joint, height in pivots:
+                self.assertAlmostEqual(joint.get_z(), height, places=5)
         self.assertNotEqual(traveller.root.get_h(), 0)
         traveller.reset()
         self.assertIs(traveller.state, Motion.IDLE)
@@ -74,6 +80,36 @@ class SceneGeometryTests(unittest.TestCase):
                 effects.update(2, camera)
                 self.assertEqual(effects.geometry.get_num_geoms(), 0)
                 self.assertFalse(effects.particles)
+
+    def test_running_phase_and_foot_plant_follow_ground_distance(self):
+        root = NodePath("stride-test")
+        self.addCleanup(root.remove_node)
+        traveller = Traveller(root)
+        dt = 1 / 120
+        for speed in (3.0, settings.MOVE_SPEED,
+                      settings.MOVE_SPEED * settings.BOOST_FACTOR):
+            with self.subTest(speed=speed):
+                traveller.reset()
+                root.set_y(0)
+                planted = None
+                checked = 0
+                for step in range(120):
+                    root.set_y((step + 1) * speed * dt)
+                    traveller.update(dt, speed * dt, True, 0, False, 0, win=False)
+                    phase = (traveller.stride / (2 * pi)) % 1
+                    if step > 24 and .04 < phase < .24:
+                        position = traveller.feet[0].get_pos(root.get_parent())
+                        if planted is not None:
+                            self.assertAlmostEqual(position.y, planted, delta=.025)
+                            checked += 1
+                        planted = position.y
+                    else:
+                        planted = None
+                self.assertGreater(checked, 5)
+                self.assertAlmostEqual(traveller.stride, speed * pi / settings.STEP_LENGTH)
+                before = traveller.stride
+                traveller.update(dt, speed * dt, False, 6, False, 0, win=False)
+                self.assertEqual(traveller.stride, before)
 
 
 class ArtGameTests(unittest.TestCase):

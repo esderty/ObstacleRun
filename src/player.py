@@ -89,7 +89,8 @@ class Player:
         moved = hypot(
             self._position[0] - x_before, self._position[1] - y_before,
         )
-        self._visual_distance += moved
+        if was_grounded and self.grounded:
+            self._visual_distance += moved
         self._landed |= not was_grounded and self.grounded
         return False
 

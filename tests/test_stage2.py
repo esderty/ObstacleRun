@@ -1,14 +1,16 @@
 """Проверки игрового цикла Panda3D с управляемой частотой кадров."""
 
 import unittest
-from math import ceil, isclose
+from math import ceil, isclose, sqrt
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from panda3d.core import ClockObject
 
 from main import ObstacleRun
 from src import settings
+from src.effects import Effect
 from src.physics import PLAYER_BOUNDS, Box
 
 
@@ -82,6 +84,7 @@ class StageTwoTests(unittest.TestCase):
             if self.game.progress.falls:
                 break
         self.assertEqual(self.game.progress.falls, 1)
+        self.wait(settings.DEATH_TRANSITION_TIME)
         self.assert_position(settings.SPAWN_POSITION)
 
     def test_moving_platforms_carry_and_detach(self):
@@ -113,10 +116,12 @@ class StageTwoTests(unittest.TestCase):
 
     def test_moving_platform_pushes_from_side(self):
         self.begin()
-        platform = self.game.level.platforms[6]
+        platform = self.game.level.platforms[17]
         bounds = platform.bounds
         x = bounds.maximum[0] + settings.PLAYER_RADIUS + 0.006
-        self.game.player.respawn((x, 32.0, bounds.maximum[2] - 0.18), platform)
+        self.game.player.respawn(
+            (x, platform.origin[1], bounds.maximum[2] - 0.18), platform,
+        )
         self.game.player.support = None
         self.frame()
         self.assertGreater(self.game.player.position.x, x)
@@ -164,6 +169,7 @@ class StageTwoTests(unittest.TestCase):
         self.stand_on(7)
         self.frame()
         self.assertEqual(self.game.progress.hits, 1)
+        self.wait(settings.DEATH_TRANSITION_TIME)
         self.assertIs(self.game.player.support, first.platform)
         self.assertGreater(self.game.progress.elapsed, elapsed)
         self.assert_position(first.spawn)
@@ -179,6 +185,7 @@ class StageTwoTests(unittest.TestCase):
         self.stand_on(12, x=pendulum.platform.origin[0] + bob.x)
         self.frame()
         self.assertEqual(self.game.progress.hits, 2)
+        self.wait(settings.DEATH_TRANSITION_TIME)
         self.assert_position(second.spawn)
         self.frame("a")
         for _ in range(self.fps * 2):
@@ -186,6 +193,7 @@ class StageTwoTests(unittest.TestCase):
             if self.game.progress.falls:
                 break
         self.assertEqual(self.game.progress.falls, 1)
+        self.wait(settings.DEATH_TRANSITION_TIME)
         self.assert_position(second.spawn)
 
     def test_hazards_follow_visible_geometry(self):
@@ -218,12 +226,14 @@ class StageTwoTests(unittest.TestCase):
             self.frame()
         self.stand_on(7)
         self.frame()
+        self.wait(settings.DEATH_TRANSITION_TIME)
         for _ in range(self.fps * 2):
             self.frame("a")
             if self.game.progress.falls:
                 break
         self.assertEqual(self.game.progress.falls, 1)
         self.assertEqual(self.game.progress.hits, 1)
+        self.wait(settings.DEATH_TRANSITION_TIME)
         gate = self.game.level.finish
         y = gate.platform.origin[1] + gate.OFFSET - 0.75
         self.stand_on(len(self.game.level.platforms) - 1, y=y)
@@ -268,39 +278,111 @@ class StageTwoTests(unittest.TestCase):
                 self.assertIs(self.game.player.support,
                               self.game.level.platforms[14])
 
+    def test_locked_death_pauses_resumes_and_cancels(self):
+        game = self.game
+        observer = patch.object(game.effects, "emit", wraps=game.effects.emit)
+        emit = observer.start()
+        self.addCleanup(observer.stop)
+        self.begin()
+        self.stand_on(5)
+        self.frame()
+        checkpoint = game.level.checkpoints[0]
+        self.stand_on(7)
+        self.frame()
+        origin = game.player.position
+        time = game.progress.elapsed
+        self.frame("w", jump=True)
+        self.assertEqual(game.player.position, origin)
+        self.assertFalse(game.pressed_keys or game.jump_requested)
+        self.assertEqual(game.progress.hits, 1)
+        self.assertGreater(game.progress.elapsed, time)
+
+        for _ in range(3):
+            game._cycle_camera()
+        game.app.escape()
+        paused = game.death.elapsed, game.progress.elapsed
+        self.wait(1)
+        self.assertEqual((game.death.elapsed, game.progress.elapsed), paused)
+        game.app.back()
+        self.wait(settings.DEATH_VANISH_TIME + .03)
+        self.assert_position(checkpoint.spawn)
+        self.assertIsNotNone(game.death)
+        self.frame("w", jump=True)
+        self.assert_position(checkpoint.spawn)
+        self.wait(settings.DEATH_TRANSITION_TIME - settings.DEATH_VANISH_TIME)
+        self.assertIsNone(game.death)
+        self.assertEqual(game.progress.hits, 1)
+        codes = [call.args[0] for call in emit.call_args_list]
+        self.assertEqual(codes.count(Effect.VANISH), 1)
+        self.assertEqual(codes.count(Effect.RESPAWN), 1)
+        game._cycle_camera()
+        self.frame("w")
+        self.assertGreater(game.player.position.y, checkpoint.spawn[1])
+
+        self.stand_on(7)
+        self.frame()
+        self.assertIsNotNone(game.death)
+        self.restart_with_key()
+        self.wait(1)
+        self.assertIsNone(game.death)
+        self.assertEqual((game.progress.falls, game.progress.hits), (0, 0))
+        self.assert_position(settings.SPAWN_POSITION)
+
+    def test_distances_prevent_skipping_required_platforms(self):
+        game = self.game
+        for start, finish in ((5, 7), (7, 9), (28, 30), (29, 31)):
+            for boost in (False, True):
+                with self.subTest(start=start, finish=finish, boost=boost):
+                    game.level.reset()
+                    source = game.level.platforms[start]
+                    target = game.level.platforms[finish]
+                    if start == 29:
+                        source._move_to(source.amplitude)
+                        source.delta = 0.0
+                    if finish == 30:
+                        target._move_to(-target.amplitude)
+                        target.delta = 0.0
+                    # Прыжок с выступа у края и в самом выгодном положении.
+                    y = source.bounds.maximum[1] + settings.PLAYER_RADIUS - .04
+                    game.player.respawn((0, y, source.bounds.maximum[2]), source)
+                    game.player.boost_remaining = settings.BOOST_DURATION if boost else 0
+                    for step in range(250):
+                        game.player.step(1 / 120, (0, 1), step == 0,
+                                         (source, target))
+                        self.assertIsNot(game.player.support, target)
+                    self.assertLess(game.player.position.z, settings.FALL_LIMIT)
+
     def play_opening(self):
         """Проходит первые 15 площадок событиями WASD и Space."""
         level = self.game.level
         for index, (x, y) in enumerate((
             (0.40, 6.65), (1.05, 11.70), (0.85, 16.75),
-            (-1.35, 21.95), (-1.30, 27.15), (0.65, 32.00),
+            (-1.35, 21.95), (-.55, 27.55),
         ), start=1):
             self.walk_x(x)
             self.jump_to(index, y)
 
+        self.dock_jump(6, -.65, board=True)
         # Обходим балку по правому краю широкой площадки.
-        self.walk_x(1.0)
-        self.jump_to(7, 34.88)
+        self.dock_jump(7, 1.0, leave=True, target_y=44.88)
         self.walk_x(2.90)
-        self.until(lambda: self.game.player.position.y >= 39.98, "w")
-        self.walk_x(1.25)
-        self.jump_to(8, 43.20)
-        self.walk_x(0.55)
-        self.jump_to(9, 48.80)
+        self.until(lambda: self.game.player.position.y >= 49.98, "w")
+        self.dock_jump(8, 1.25, board=True, target_y=53.20)
+        self.dock_jump(9, 0.55, leave=True, target_y=57.25)
 
         self.walk_x(-0.2)
-        self.jump_to(10, 54.45)
+        self.jump_to(10, 64.45)
         self.walk_x(-0.65)
-        self.jump_to(11, 59.65)
-        self.jump_to(12, 63.26)
-        self.until(lambda: self.game.player.position.y >= 64.25, "w")
+        self.jump_to(11, 69.65)
+        self.jump_to(12, 73.26)
+        self.until(lambda: self.game.player.position.y >= 74.25, "w")
         pendulum = level.pendulums[0]
         self.until(lambda: 0.36 <= pendulum.elapsed <= 0.47, "", seconds=4)
-        self.until(lambda: self.game.player.position.y >= 66.0, "w")
+        self.until(lambda: self.game.player.position.y >= 76.0, "w")
 
         self.walk_x(0.25)
-        self.jump_to(13, 70.90)
-        self.jump_to(14, 76.50)
+        self.jump_to(13, 80.90)
+        self.jump_to(14, 86.50)
 
     def until(self, condition, keys, seconds=2):
         for _ in range(ceil(seconds * self.fps)):
@@ -322,17 +404,60 @@ class StageTwoTests(unittest.TestCase):
 
     def jump_to(self, index, target_y):
         player = self.game.player
-        platforms = self.game.level.platforms
-        previous = platforms[index - 1]
+        previous = self.game.level.platforms[index - 1]
         self.assertIs(player.support, previous)
         self.until(lambda: player.position.y >= previous.bounds.maximum[1]
                    - 0.38, "w")
+        self.fly_to(index, target_y)
+
+    def dock_jump(self, index, x, *, board=False, leave=False, target_y=None):
+        player = self.game.player
+        route = self.game.level.platforms
+        previous, destination = route[index - 1:index + 1]
+        self.assertIs(player.support, previous)
+        self.walk_x(x)
+        self.until(lambda: player.position.y >= previous.bounds.maximum[1]
+                   - .38, "w")
+
+        landing_y = target_y
+
+        def ready():
+            nonlocal landing_y
+            if (leave and previous.motion_axis == 1
+                    and previous.offset < previous.amplitude * .60):
+                return False
+            target_z = (destination.origin[2] - destination.amplitude
+                        if board and destination.motion_axis == 2
+                        else destination.origin[2])
+            speed, gravity = settings.JUMP_SPEED, settings.GRAVITY
+            discriminant = speed ** 2 + 2 * gravity * (player.position.z - target_z)
+            if discriminant <= 0:
+                return False
+            flight = (speed + sqrt(discriminant)) / gravity
+            if board:
+                t = destination.elapsed + flight
+                offset = destination.offset_at(t)
+                if destination.motion_axis == 2:
+                    return (offset < -.93 * destination.amplitude
+                            and destination.offset_at(t - .10)
+                            < -.84 * destination.amplitude)
+                landing_y = (destination.origin[1] + offset
+                             - destination.size[1] / 2 + .76)
+            return (landing_y - player.position.y
+                    <= settings.MOVE_SPEED * (flight - .07))
+
+        self.until(ready, "", seconds=7)
+        self.fly_to(index, landing_y)
+
+    def fly_to(self, index, target_y):
+        player = self.game.player
         self.frame("w", jump=True)
-        for _ in range(self.fps):
+        for _ in range(ceil(1.4 * self.fps)):
             if player.grounded:
                 break
             self.frame("w" if player.position.y < target_y else "")
-        self.assertIs(player.support, platforms[index], f"Platform {index}")
+        self.assertIs(player.support, self.game.level.platforms[index],
+                      f"Platform {index}, position {player.position}")
         self.assert_route_safe()
 
     def assert_route_safe(self):

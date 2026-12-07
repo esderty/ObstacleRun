@@ -200,6 +200,7 @@ class Environment:
         self.streams = []
         self.platforms = platforms
         self.eye = Point3()
+        self._scenery_dirty = True
         self.time = 0.0
         self.quality = Quality.MEDIUM
         rng = Random(settings.SCENERY_SEED)
@@ -280,10 +281,12 @@ class Environment:
 
     def set_quality(self, quality):
         self.quality = quality
+        self._scenery_dirty = True
         self.update(0, self.eye)
 
     def reset_motion(self):
         self.time = 0.0
+        self._scenery_dirty = True
         self.update(0, self.eye)
 
     def exclude_from_shadows(self, mask):
@@ -293,7 +296,12 @@ class Environment:
             streak.get_parent().hide(mask)
 
     def update(self, dt, eye):
-        self.eye = Point3(eye)
+        refresh = self._scenery_dirty or self.eye != eye
+        if not refresh and not dt:
+            return
+        if refresh:
+            self.eye = Point3(eye)
+            self._scenery_dirty = False
         self.time += dt
         quality = self.quality
         reach, detail_reach, grass_reach = {
@@ -306,26 +314,29 @@ class Environment:
             basic, extra = platform.vegetation
             _visible(basic, near < (14 if quality is Quality.LOW else 39))
             _visible(extra, near < grass_reach)
-        for node, extras, prominent in self.groups:
-            distance = (node.get_pos(self.root) - self.eye).length_squared()
-            _visible(node, distance < reach ** 2
-                     and (quality is not Quality.LOW or prominent))
-            _visible(extras, distance < detail_reach ** 2)
+        if refresh:
+            for node, extras, prominent in self.groups:
+                distance = (node.get_pos(self.root) - self.eye).length_squared()
+                _visible(node, distance < reach ** 2
+                         and (quality is not Quality.LOW or prominent))
+                _visible(extras, distance < detail_reach ** 2)
+            for index, (node, position, _) in enumerate(self.clouds):
+                allowed = quality is not Quality.LOW or index % 2 == 0
+                _visible(node, allowed and abs(position[1] - self.eye.y) < reach)
+        # При появлении объекта фаза вычисляется по общему времени сцены.
         for index, (node, position, moves) in enumerate(self.clouds):
-            x, y, _ = position
-            allowed = quality is not Quality.LOW or index % 2 == 0
-            _visible(node, allowed and abs(y - self.eye.y) < reach)
-            if moves and allowed:
-                node.set_x(x + sin(self.time * .18 + index) * 2.7)
+            if moves and not node.is_hidden():
+                node.set_x(position[0] + sin(self.time * .18 + index) * 2.7)
         for streak, width, offset in self.streams:
-            phase = (self.time * .70 + offset) % 1
-            streak.set_z(-width * (.14 + .34 * phase))
+            if not streak.is_hidden():
+                phase = (self.time * .70 + offset) % 1
+                streak.set_z(-width * (.14 + .34 * phase))
 
 
 def _visible(node, visible):
-    if visible:
+    if visible and node.is_hidden():
         node.show()
-    else:
+    elif not visible and not node.is_hidden():
         node.hide()
 
 

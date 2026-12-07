@@ -125,6 +125,8 @@ class OpenALTests(unittest.TestCase):
         game, audio = self.game, self.audio
         game.app.play()
         checkpoint = game.level.checkpoints[0]
+        ferry = game.level.platforms[6]
+        ferry._move_to(-ferry.amplitude)
         game.player.respawn(checkpoint.spawn, checkpoint.platform)
         self.tick(12)
         original = tuple(audio.emitters)
@@ -198,7 +200,8 @@ class OpenALTests(unittest.TestCase):
             step()
             game.player.respawn((10, 0, -.5), None)
             for _ in range(200):
-                if step():
+                step()
+                if game.progress.falls and game.death is None:
                     break
             for value, expected in zip(game.player.position,
                                        game.level.checkpoints[0].spawn):
@@ -228,10 +231,12 @@ class OpenALTests(unittest.TestCase):
         game.app.play()
         with patch.object(audio, "play", wraps=audio.play) as play:
             for hazard in game.level.beams[0], game.level.pendulums[0]:
+                hazard.reset()
                 floor = hazard.platform
                 game.player.respawn(floor.origin, floor)
                 self.assertTrue(game._step(1 / 120, 1 / 120, (0, 0), False))
-                game._step(1 / 120, 1 / 120, (0, 0), False)
+                for _ in range(110):
+                    game._step(1 / 120, 1 / 120, (0, 0), False)
             self.assertEqual([call.args[0] for call in play.call_args_list],
                              ["beam_hit", "respawn", "pendulum_hit", "respawn"])
 

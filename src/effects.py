@@ -22,6 +22,7 @@ class Effect(Enum):
     CHECKPOINT = auto()
     BOOST = auto()
     SPRING = auto()
+    VANISH = auto()
     RESPAWN = auto()
     PORTAL = auto()
     WIN = auto()
@@ -45,6 +46,7 @@ STYLES = {
     Effect.CHECKPOINT: Burst(27, (.46, .96, .59), .88, 1.14, 3.3, .083, 2.1),
     Effect.BOOST: Burst(17, (.31, .76, 1), .53, 2.1, 1.22, .095, 1.4),
     Effect.SPRING: Burst(23, (.77, .49, 1), .65, 1.70, 2.6, .091, 2.1),
+    Effect.VANISH: Burst(16, (.49, .78, .92), .39, 1.54, .77, .079, 1.6),
     Effect.RESPAWN: Burst(20, (.47, .85, 1), .75, 1.28, 2.1, .092, 2.1),
     Effect.PORTAL: Burst(3, (1, .81, .48), .77, .21, 1.24, .056, .20),
     Effect.WIN: Burst(45, (1, .79, .37), 1.08, 3.3, 3.9, .111, 4.1),

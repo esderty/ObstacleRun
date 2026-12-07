@@ -14,6 +14,7 @@ from main import ObstacleRun
 from src.camera import CameraMode
 from src.display import Display, QUALITY_RANGES
 from src.preferences import Preferences, PreferencesStore, Quality, VideoMode
+from src.progress import RunProgress
 from src.results import Medal, Records
 from src.screens import Screen
 
@@ -53,11 +54,15 @@ class MenuTests(unittest.TestCase):
         cls.addClassCleanup(temporary.cleanup)
         root = Path(temporary.name)
         cls.records_path = root / "records.json"
+        cls.archive_path = root / "previous.json"
+        archive = dict(LEGACY_RECORD, best_time=60.0)
+        cls.archive_path.write_text(json.dumps(archive), encoding="utf-8")
         cls.options_path = root / "settings.json"
         config = load_prc_file_data("menu-test", "load-display p3tinydisplay")
         cls.addClassCleanup(unload_prc_file, config)
         cls.game = ObstacleRun(
             window_type="offscreen", record_path=cls.records_path,
+            previous_record_path=cls.archive_path,
             preferences_path=cls.options_path,
         )
         cls.addClassCleanup(cls.game.destroy)
@@ -136,6 +141,22 @@ class MenuTests(unittest.TestCase):
             self.key("escape")
             self.click("В главное меню")
         self.assertEqual(self.active_tasks(), tasks)
+
+    def test_previous_route_records_survive_new_times_and_clear(self):
+        game = self.game
+        archived = self.archive_path.read_bytes()
+        game.records, result = game.store.record(
+            RunProgress(elapsed=70), game.records,
+        )
+        self.assertTrue(result.new_record and result.saved)
+        self.assertEqual(result.best_time, 70)
+        self.click("Рекорды")
+        self.assertIn("Предыдущая редакция трассы", self.texts())
+        self.assertTrue(any("01:00.00" in line for line in self.texts()))
+        self.click("Сбросить рекорды")
+        self.click("Сбросить рекорды")
+        self.assertEqual(game.records, Records())
+        self.assertEqual(self.archive_path.read_bytes(), archived)
 
     def test_pause_subpages_freeze_every_gameplay_clock_and_input(self):
         game = self.game
