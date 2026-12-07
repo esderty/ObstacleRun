@@ -11,6 +11,7 @@ from panda3d.core import (
     GraphicsWindow,
     Point3,
     Vec3,
+    WindowProperties,
     load_prc_file_data,
 )
 
@@ -122,8 +123,8 @@ class ObstacleRun(ShowBase):
 
         self.pressed_keys: set[str] = set()
         self.jump_requested = False
-        self._dragging = False
-        self._pointer: tuple[int, int] | None = None
+        self._mouse_state: tuple[bool, bool] | None = None
+        self._pointer_center: tuple[int, int] | None = None
         self.clock = ClockObject.get_global_clock()
         display = Display(
             self.win, self.pipe, self.camLens, self.render, self.fog,
@@ -155,7 +156,7 @@ class ObstacleRun(ShowBase):
         self.hud = HUD(
             self.a2dTopLeft, self.a2dTopCenter, self.a2dTopRight,
             self.a2dBottomCenter, self._font, len(self.level.checkpoints),
-            len(self.level.coins), len(self.level.goals),
+            len(self.level.coins), len(self.level.course.goals), self.level.key_ids,
         )
         self.hud.resize(self.get_aspect_ratio())
 
@@ -216,8 +217,6 @@ class ObstacleRun(ShowBase):
         self.accept("r", self.app.request_restart)
         self.accept("escape", self.app.escape)
         self.accept("c", self._cycle_camera)
-        self.accept("mouse3", self._begin_drag)
-        self.accept("mouse3-up", self._end_drag)
         self.accept("wheel_up", self._zoom_camera, [1])
         self.accept("wheel_down", self._zoom_camera, [-1])
 
@@ -240,7 +239,33 @@ class ObstacleRun(ShowBase):
     def clear_input(self) -> None:
         self.pressed_keys.clear()
         self.jump_requested = False
-        self._end_drag()
+        self._pointer_center = None
+
+    @property
+    def orbit_mouse(self) -> bool:
+        return (self.app.current is Screen.PLAYING
+                and self.camera_rig.mode is CameraMode.ORBIT)
+
+    def sync_pointer(self) -> None:
+        if not isinstance(self.win, GraphicsWindow):
+            return
+        focused = self.win.get_properties().get_foreground()
+        capture = focused and self.orbit_mouse
+        hidden = focused and (
+            self.app.current is Screen.PLAYING
+            or (self.app.current is Screen.CELEBRATION
+                and self.camera_rig.mode is not CameraMode.ORBIT)
+        )
+        state = (capture, hidden)
+        if self._mouse_state == state:
+            return
+        self._mouse_state = state
+        self._pointer_center = None
+        request = WindowProperties()
+        request.set_cursor_hidden(hidden)
+        request.set_mouse_mode(WindowProperties.M_confined if capture
+                               else WindowProperties.M_absolute)
+        self.win.request_properties(request)
 
     def reset_run(self) -> None:
         self.audio.reset_run()
@@ -259,6 +284,7 @@ class ObstacleRun(ShowBase):
                                   course.layout != "linear", platforms, links)
         self._respawn()
         self.camera_rig.reset(self.player.position)
+        self.sync_pointer()
         self._refresh_hud(0.0)
 
     def _respawn(self) -> None:
@@ -282,35 +308,35 @@ class ObstacleRun(ShowBase):
         if self.app.current is not Screen.PLAYING:
             return
         self.camera_rig.cycle()
-        self._end_drag()
+        self.sync_pointer()
         if self.camera_rig.mode is CameraMode.OVERVIEW:
             self.pressed_keys.clear()
             self.jump_requested = False
-
-    def _begin_drag(self) -> None:
-        self._dragging = (self.app.current is Screen.PLAYING
-                          and self.camera_rig.mode is CameraMode.ORBIT)
-        self._pointer = None
 
     def _zoom_camera(self, steps: int) -> None:
         if self.app.current is Screen.PLAYING:
             self.camera_rig.zoom(steps)
 
-    def _end_drag(self) -> None:
-        self._dragging = False
-        self._pointer = None
-
     def _sample_pointer(self) -> None:
-        if not self._dragging or not isinstance(self.win, GraphicsWindow):
+        if not self._mouse_state or not self._mouse_state[0]:
             return
+        properties = self.win.get_properties()
+        if (not properties.get_foreground()
+                or properties.get_mouse_mode() != WindowProperties.M_confined):
+            self._pointer_center = None
+            return
+        center = (properties.get_x_size() // 2, properties.get_y_size() // 2)
         pointer = self.win.get_pointer(0)
         if not pointer.get_in_window():
-            self._pointer = None
+            self._pointer_center = None
             return
-        x, y = pointer.get_x(), pointer.get_y()
-        if self._pointer is not None:
-            self.camera_rig.drag(x - self._pointer[0], y - self._pointer[1])
-        self._pointer = x, y
+        dx, dy = pointer.get_x() - center[0], pointer.get_y() - center[1]
+        if self.win.move_pointer(0, *center):
+            if self._pointer_center == center:
+                self.camera_rig.drag(dx, dy)
+            self._pointer_center = center
+        else:
+            self._pointer_center = None
 
     def windowEvent(self, window: GraphicsWindow) -> None:
         # Штатный обработчик Panda3D следит за закрытием и размером окна.
@@ -319,6 +345,7 @@ class ObstacleRun(ShowBase):
             return
         if not window.get_properties().get_foreground():
             self.clear_input()
+        self.sync_pointer()
         if self.hud is not None:
             aspect = self.get_aspect_ratio()
             self.hud.resize(aspect)
@@ -460,16 +487,20 @@ class ObstacleRun(ShowBase):
         )
         on_drop = self._platform_drop if self.audio.available else None
         self.level.update(dt, self.player.bounds, on_drop)
+        mechanisms = self.level.mechanisms
+        if mechanisms is not None:
+            mechanisms.advance(dt, self.player.bounds, self.progress.objectives)
         if self.death is not None:
             self._advance_death(dt)
             return True
-        blocked = self.player.step(dt, movement, jump, self.level.platforms)
+        solids = mechanisms.solids if mechanisms is not None else ()
+        blocked = self.player.step(dt, movement, jump, self.level.platforms, solids)
         if self.player.jumped:
             self.audio.play("jump")
         body = self.player.bounds
         hazard = None if blocked else self.level.hit_hazard(body)
         if blocked or hazard is not None:
-            if blocked:
+            if blocked or hazard not in self.level.hazards:
                 self.audio.play("impact")
             elif isinstance(hazard, Pendulum):
                 self.audio.play("pendulum_hit")
@@ -508,6 +539,14 @@ class ObstacleRun(ShowBase):
         self.progress.coins += self.level.collect_coins(
             body, self._play_coin,
         )
+        if mechanisms is not None:
+            if support in mechanisms.hints and support not in mechanisms.shown_hints:
+                mechanisms.shown_hints.add(support)
+                self.progress.notify(mechanisms.hints[support])
+            for plate in mechanisms.plates:
+                if plate.touch(support, x, y):
+                    self.progress.notify(plate.hint)
+                    self.audio.play("platform_warning")
         if self._course_objectives(support, x, y):
             return True
         finish = self.level.finish
@@ -515,7 +554,8 @@ class ObstacleRun(ShowBase):
         if reached and not finish.unlocked and not self._at_gate:
             found = len(self.progress.objectives & self.level.required)
             total = len(self.level.required)
-            self.progress.notify(f"Финиш закрыт · Маяки: {found}/{total}")
+            label = "Ключи" if self.level.required <= self.level.key_ids else "Маяки"
+            self.progress.notify(f"Финиш закрыт · {label}: {found}/{total}")
         self._at_gate = reached
         if reached and finish.unlocked:
             self.progress.finished = True
@@ -541,7 +581,10 @@ class ObstacleRun(ShowBase):
             if beacon.id not in activated and beacon.reached(support, x, y):
                 activated.add(beacon.id)
                 beacon.set_active(True)
-                self.progress.notify(f"{beacon.name} активирован")
+                if beacon.id in self.level.key_ids:
+                    self.progress.notify(f"Ключ получен · {beacon.name}")
+                else:
+                    self.progress.notify(f"{beacon.name} активирован")
                 self.effects.emit(Effect.CHECKPOINT, self.player.position)
                 self.audio.play("checkpoint")
                 for portal in self.level.returns:

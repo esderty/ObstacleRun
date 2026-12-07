@@ -14,12 +14,13 @@ from src.progress import RunProgress
 class HUD:
     def __init__(
         self, top_left, top_center, top_right, bottom, font,
-        checkpoints, coins, objectives=0,
+        checkpoints, coins, objectives=0, keys=frozenset(),
     ) -> None:
         self.widgets = Widgets(font)
         self.total_checkpoints = checkpoints
         self.total_coins = coins
         self.total_objectives = objectives
+        self.key_ids = keys
         self.left = self._anchor(top_left, 0.045, -0.047)
         self.center = self._anchor(top_center, 0, -0.047)
         self.right = self._anchor(top_right, -0.045, -0.047)
@@ -53,7 +54,7 @@ class HUD:
 
         rectangle(self.center, (-0.38, 0.38, -0.131, 0))
         self.points = self._center(self.center, "", 0, -0.051, 0.040)
-        if objectives:
+        if objectives or keys:
             rectangle(self.center, (-.26, .26, -.208, -.139))
             self.objectives = self._center(self.center, "", 0, -.184, .041,
                                            color=GOLD)
@@ -116,9 +117,15 @@ class HUD:
         self._set_text(self.coins, f"{progress.coins}/{self.total_coins}")
         self._set_text(self.falls, f"Падения  {progress.falls}")
         self._set_text(self.hits, f"Столкновения  {progress.hits}")
+        extra = []
         if self.total_objectives:
-            self._set_text(self.objectives,
-                           f"Маяки: {len(progress.objectives)}/{self.total_objectives}")
+            beacons = len(progress.objectives - self.key_ids)
+            extra.append(f"Маяки: {beacons}/{self.total_objectives}")
+        if self.key_ids:
+            keys = len(progress.objectives & self.key_ids)
+            extra.append(f"Ключи: {keys}/{len(self.key_ids)}")
+        if extra:
+            self._set_text(self.objectives, "   ".join(extra))
         if self._stats.get("points") != points:
             count = f"{len(points)}/{self.total_checkpoints}"
             self.points.setText(f"Контрольные точки  {count}")
@@ -144,7 +151,7 @@ class HUD:
 
     def _set_camera(self, mode: CameraMode) -> None:
         if mode is CameraMode.ORBIT:
-            helper = "Вращение · ПКМ и мышь · Колесо"
+            helper = "Вращение · Мышь · Колесо"
         elif mode is CameraMode.OVERVIEW:
             helper = "Обзор · Прохождение приостановлено"
         else:

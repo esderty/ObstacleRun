@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 WINDOW_TITLE = "Obstacle Run"
-VERSION = "0.9.0.1"
+VERSION = "0.9.1"
 ASSET_DIRECTORY = (
     Path(sys.executable).parent if getattr(sys, "frozen", False)
     else Path(__file__).resolve().parents[1]

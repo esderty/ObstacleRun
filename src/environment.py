@@ -41,6 +41,9 @@ PALETTES = (
             (0.52, 0.47, 0.56, 1), (0.44, 0.67, 0.39, 1),
             (1.0, 0.71, 0.36, 1)),
 )
+RUINS_PALETTE = Palette((.31, .40, .31, 1), (.37, .33, .30, 1),
+                        (.41, .43, .43, 1), (.27, .45, .34, 1),
+                        (.75, .68, .47, 1))
 
 
 def route_palette(index: int) -> Palette:
@@ -203,6 +206,7 @@ class Environment:
         self._scenery_dirty = True
         self.time = 0.0
         self.quality = Quality.MEDIUM
+        self.ruins = style.get("terrain") == "ruins"
         rng = Random(style.get("scenery_seed", settings.SCENERY_SEED))
         if layout != "linear":
             self._outside_route(rng)
@@ -248,7 +252,8 @@ class Environment:
         node = self.root.attach_new_node("wild-island")
         node.set_pos(*position)
         node.set_h(rng.uniform(-30, 30))
-        palette = PALETTES[min(3, max(0, int(position[1] // 70)))]
+        palette = (RUINS_PALETTE if self.ruins else
+                   PALETTES[min(3, max(0, int(position[1] // 70)))])
         body = node.attach_new_node("island-rock")
         island_foundation(body, width, width * .81, palette, rng,
                           decorative=True)

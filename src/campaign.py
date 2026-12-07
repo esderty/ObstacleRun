@@ -38,11 +38,13 @@ class Course:
     links: tuple = ()
     goals: tuple = ()
     returns: tuple = ()
+    keys: tuple = ()
+    mechanisms: dict = field(default_factory=dict)
 
     @classmethod
     def read(cls, path: Path) -> "Course":
         data = json.loads(path.read_text(encoding="utf-8"))
-        for key in ("platforms", "coins", "links", "goals", "returns",
+        for key in ("platforms", "coins", "links", "goals", "keys", "returns",
                     "falling", "checkpoints", "beams", "pendulums"):
             data[key] = tuple(tuple(row) if isinstance(row, list) else row
                               for row in data.get(key, ()))
@@ -57,19 +59,47 @@ class Course:
         return course
 
     def _validate(self) -> None:
+        objectives = self.goals + self.keys
+        plates = self.mechanisms.get("plates", ())
+        bridges = self.mechanisms.get("bridges", ())
+        doors = self.mechanisms.get("doors", ())
+        targets = {item["id"] for item in (*bridges, *doors)}
         refs = [*self.moving, *self.falling, *self.pads, self.spawn["platform"],
                 self.finish["platform"], *(row[0] for row in self.beams),
                 *(row[0] for row in self.pendulums), *(row[0] for row in self.coins),
                 *(row if isinstance(row, int) else row[0] for row in self.checkpoints),
                 *(index for link in self.links for index in link),
-                *(row[2] for row in self.goals),
-                *(row[key] for row in self.returns for key in (0, 3))]
-        goals = {row[0] for row in self.goals}
+                *(row[2] for row in objectives),
+                *(row[key] for row in self.returns for key in (0, 3)),
+                *(item["platform"] for item in (*plates, *bridges)),
+                *(row[0] for row in self.mechanisms.get("hints", ()))]
+        goals = {row[0] for row in objectives}
+        controlled = {target for plate in plates for target in plate["targets"]}
+        bridge_indices = {item["platform"] for item in bridges}
         if (any(type(i) is not int or not 0 <= i < len(self.platforms) for i in refs)
                 or any(len(row) != 5 or min(row[2:4]) <= 0 for row in self.platforms)
-                or len(goals) != len(self.goals)
+                or len(goals) != len(objectives)
                 or not set(self.finish.get("requires", ())) <= goals
-                or any(row[6] not in goals for row in self.returns)):
+                or any(row[6] not in goals for row in self.returns)
+                or len(targets) != len(bridges) + len(doors)
+                or len(bridge_indices) != len(bridges)
+                or bridge_indices.intersection((*self.moving, *self.falling))
+                or self.spawn["platform"] in bridge_indices
+                or any((row if isinstance(row, int) else row[0]) in bridge_indices
+                       for row in self.checkpoints)
+                or not controlled <= targets
+                or any(not item["targets"] or
+                       (item.get("duration") is not None and item["duration"] <= 0)
+                       for item in plates)
+                or any(not set(item.get("requires", ())) <= goals
+                       or (item["id"] not in controlled and not item.get("requires"))
+                       for item in (*bridges, *doors))
+                or any(item["period"] <= item.get("warning", .65)
+                       or min(item["speed"], item["range"], item.get("warning", .65)) <= 0
+                       or not any(item["direction"])
+                       for item in self.mechanisms.get("launchers", ()))
+                or any(min(item["safe"], item["warning"], item["active"]) <= 0
+                       for item in self.mechanisms.get("spikes", ()))):
             raise ValueError(f"Некорректная конфигурация уровня {self.id}")
 
 

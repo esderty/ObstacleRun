@@ -4,8 +4,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from enum import Enum, auto
 
-from panda3d.core import WindowProperties
-
 from src.display import Display, VideoTrial
 from src.preferences import AudioPreferences, Preferences, PreferencesStore
 from src.preferences import VideoMode
@@ -96,11 +94,7 @@ class Screens:
             elif self.current not in (Screen.CELEBRATION, Screen.VICTORY):
                 audio.ui("ui_change")
         self._shown = self.current
-        if self.display.native:
-            window = WindowProperties()
-            hidden = playing or self.current is Screen.CELEBRATION
-            window.set_cursor_hidden(hidden)
-            self.display.window.request_properties(window)
+        self.game.sync_pointer()
         if self.game.hud is not None:
             self.game.hud.show(playing)
         if self.menu is not None:

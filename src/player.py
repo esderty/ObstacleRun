@@ -47,10 +47,11 @@ class Player:
     def step(
         self, dt: float, movement: tuple[float, float], jump: bool,
         platforms: tuple[Platform, ...],
+        solids: tuple[Box, ...] = (),
     ) -> bool:
         """Выполняет физический подшаг и сообщает о зажатии настилом."""
         self.jumped = False
-        colliders = tuple(p.bounds for p in platforms if p.bounds is not None)
+        colliders = tuple(p.bounds for p in platforms if p.bounds is not None) + solids
         if self.support is not None and self.support.bounds is None:
             self.support = None
         was_grounded = self.grounded
@@ -80,7 +81,7 @@ class Player:
         if contact is not None:
             if self.vertical_speed < 0:
                 self.support = next(
-                    p for p in platforms if p.bounds is contact
+                    (p for p in platforms if p.bounds is contact), None,
                 )
             self.vertical_speed = 0.0
 

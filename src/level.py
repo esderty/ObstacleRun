@@ -5,21 +5,26 @@ from panda3d.core import NodePath, Vec3
 from src import settings
 from src.campaign import Biome, Course
 from src.collectibles import Coin
-from src.environment import Environment
+from src.environment import Environment, RUINS_PALETTE
 from src.geometry import make_block, make_mesh
 from src.lighting import SHADOW_MASK
 from src.markers import Checkpoint, FinishGate, GoalBeacon, ReturnPortal
+from src.mechanisms import Bridge, Key, Mechanisms
 from src.obstacles import Pendulum, RotatingBeam
 from src.pads import ActionPad, PadKind
 from src.physics import Box
 from src.platforms import TRIM, FallingPlatform, MovingPlatform
 from src.platforms import Platform
+from src.ruins import decorate_ruins
 
 
 class Level:
     def __init__(self, parent: NodePath, course: Course, biome: Biome) -> None:
         self.course = course
         self.root = parent.attach_new_node("level")
+        self.ruins = biome.style.get("terrain") == "ruins"
+        self.bridges = {item["platform"]: item for item in
+                        course.mechanisms.get("bridges", ())}
         group_size = settings.TERRAIN_BATCH_SIZE
         foundations = tuple(
             self.root.attach_new_node(f"terrain-{start}")
@@ -62,8 +67,14 @@ class Level:
             Coin(self.platforms[index], (x, y, z), number)
             for number, (index, x, y, z) in enumerate(course.coins)
         )
-        self.goals = tuple(GoalBeacon(self.platforms[index], key, name, x, y)
-                           for key, name, index, x, y in course.goals)
+        self.goals = tuple(
+            marker(self.platforms[index], key, name, x, y, *options)
+            for marker, rows in ((GoalBeacon, course.goals), (Key, course.keys))
+            for key, name, index, x, y, *options in rows
+        )
+        self.key_ids = frozenset(row[0] for row in course.keys)
+        self.mechanisms = (Mechanisms(self.root, self.platforms, course.mechanisms)
+                           if course.mechanisms else None)
         self.returns = tuple(
             ReturnPortal(self.platforms[index], x, y, goal, self.platforms[target],
                          self.position(target, (dx, dy)))
@@ -77,8 +88,12 @@ class Level:
                 self._mark_direction(self.platforms[index], self.platforms[target])
         self.environment = Environment(self.root, self.platforms, biome.style,
                                        course.layout)
+        if self.ruins:
+            decorate_ruins(self.platforms, self.bridges)
 
     def close(self) -> None:
+        if self.mechanisms is not None:
+            self.mechanisms.reset()
         self.root.remove_node()
 
     def position(self, index, offset) -> tuple[float, float, float]:
@@ -120,8 +135,10 @@ class Level:
         return self.hit_hazard(body) is not None
 
     def hit_hazard(self, body: Box):
-        return next((hazard for hazard in self.hazards if hazard.hits(body)),
-                    None)
+        hazard = next((hazard for hazard in self.hazards if hazard.hits(body)), None)
+        if hazard is None and self.mechanisms is not None:
+            return self.mechanisms.hit(body)
+        return hazard
 
     def animate_coins(self, dt: float) -> None:
         self.coin_time += dt
@@ -150,6 +167,8 @@ class Level:
 
     def reset(self) -> None:
         self.coin_time = 0.0
+        if self.mechanisms is not None:
+            self.mechanisms.reset()
         for coin in self.coins:
             coin.reset()
         for platform in self.dynamic_platforms:
@@ -173,15 +192,20 @@ class Level:
         top: float, *, foundation_batch: NodePath,
     ) -> Platform:
         position, size = (x, y, top), (width, length)
+        palette = RUINS_PALETTE if self.ruins else None
+        if index in self.bridges:
+            return Bridge(self.root, index, position, size,
+                          warning=self.bridges[index].get("warning", .9),
+                          palette=palette)
         if index in self.course.moving:
             return MovingPlatform(
                 self.root, index, position, size,
-                self.course.moving[index],
+                self.course.moving[index], palette=palette,
             )
         if index in self.course.falling:
-            return FallingPlatform(self.root, index, position, size)
+            return FallingPlatform(self.root, index, position, size, palette=palette)
         return Platform(self.root, index, position, size,
-                        foundation_batch=foundation_batch)
+                        foundation_batch=foundation_batch, palette=palette)
 
     def _mark_start(self) -> None:
         for x in (-0.42, 0.0, 0.42):

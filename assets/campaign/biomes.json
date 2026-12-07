@@ -32,7 +32,14 @@
   {
     "id": "ruins",
     "name": "Забытые руины",
-    "levels": []
+    "levels": ["ruins-1", "ruins-2", "ruins-3"],
+    "style": {
+      "terrain": "ruins",
+      "scenery_seed": 44913,
+      "sky_color": [0.55, 0.65, 0.70, 1],
+      "sun_color": [0.69, 0.60, 0.48, 1],
+      "ambient_color": [0.53, 0.58, 0.63, 1]
+    }
   },
   {
     "id": "machines",

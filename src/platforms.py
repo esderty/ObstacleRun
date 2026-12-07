@@ -30,23 +30,26 @@ class Platform:
         origin: tuple[float, float, float], size: tuple[float, float],
         color: tuple[float, float, float, float] = DECK,
         *, foundation_batch: NodePath | None = None,
+        palette=None,
     ) -> None:
         self.origin = origin
         self.size = size
         self.root = parent.attach_new_node(f"platform-{index}")
         self.root.set_pos(*origin)
         width, length = size
-        palette = route_palette(index)
+        stone_deck = palette is not None
+        palette = palette or route_palette(index)
         rng = Random(settings.SCENERY_SEED + index * 149)
         natural = color == DECK
         self.deck = make_block(
             self.root, "deck", (0, 0, -DECK_DEPTH / 2),
-            (width, length, DECK_DEPTH), palette.grass if natural else color,
+            (width, length, DECK_DEPTH),
+            (palette.stone if stone_deck else palette.grass) if natural else color,
         )
         self.deck.set_material(MATTE)
         foundation = self.root.attach_new_node("island-base")
         island_foundation(foundation, width, length, palette, rng)
-        if natural:
+        if natural and not stone_deck:
             grass_surface(foundation, width, length, palette.grass, rng).hide(
                 SHADOW_MASK,
             )
@@ -102,8 +105,8 @@ class Platform:
 
 
 class MovingPlatform(Platform):
-    def __init__(self, parent, index, origin, size, motion) -> None:
-        super().__init__(parent, index, origin, size, BLUE)
+    def __init__(self, parent, index, origin, size, motion, **style) -> None:
+        super().__init__(parent, index, origin, size, BLUE, **style)
         axis, amplitude, period, *dock = motion
         self.motion_axis, self.amplitude, self.period = axis, amplitude, period
         self.dwell, self.direction = dock or (0, 1)
@@ -177,8 +180,8 @@ class MovingPlatform(Platform):
 class FallingPlatform(Platform):
     motion_axis = 2
 
-    def __init__(self, parent, index, origin, size) -> None:
-        super().__init__(parent, index, origin, size, AMBER)
+    def __init__(self, parent, index, origin, size, **style) -> None:
+        super().__init__(parent, index, origin, size, AMBER, **style)
         self.state = "ready"
         self.elapsed = 0.0
         self.cracks = self._mark_cracks()

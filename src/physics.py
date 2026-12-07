@@ -10,6 +10,11 @@ class Box:
     minimum: tuple[float, float, float]
     maximum: tuple[float, float, float]
 
+    @classmethod
+    def centered(cls, center, size):
+        return cls(tuple(p - s / 2 for p, s in zip(center, size)),
+                   tuple(p + s / 2 for p, s in zip(center, size)))
+
     def translated(self, offset: list[float] | tuple[float, ...]) -> "Box":
         return Box(
             tuple(edge + shift for edge, shift in zip(self.minimum, offset)),
@@ -22,6 +27,21 @@ class Box:
             and self.minimum[axis] < other.maximum[axis] - tolerance
             for axis in range(3)
         )
+
+    def segment_entry(self, start, delta, padding=0.0) -> float | None:
+        """Первая точка отрезка внутри коробки, в долях его длины."""
+        first, last = 0.0, 1.0
+        for p, step, low, high in zip(start, delta, self.minimum, self.maximum):
+            low, high = low - padding, high + padding
+            if abs(step) < 1e-8:
+                if not low <= p <= high:
+                    return None
+                continue
+            enter, leave = sorted(((low - p) / step, (high - p) / step))
+            first, last = max(first, enter), min(last, leave)
+            if first > last:
+                return None
+        return first
 
 
 PLAYER_BOUNDS = Box(

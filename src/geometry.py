@@ -39,9 +39,9 @@ def make_block(
     return make_mesh(parent, name, position, corners, faces, color)
 
 
-def make_disc(parent, name, position, radius, depth, color) -> NodePath:
+def make_disc(parent, name, position, radius, depth, color, *, sides=12) -> NodePath:
     """Строит объёмный диск с огранённым ободом вокруг локальной оси Z."""
-    count = 12
+    count = sides
     corners = [
         Vec3(radius * cos(tau * i / count), radius * sin(tau * i / count), z)
         for z in (-depth / 2, depth / 2)
