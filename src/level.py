@@ -121,14 +121,23 @@ class Level:
         self._mark_start()
         self.environment = Environment(self.root, self.platforms)
 
-    def update(self, dt: float, player_bounds: Box) -> None:
+    def update(self, dt: float, player_bounds: Box, on_drop=None) -> None:
         for platform in self.dynamic_platforms:
+            warning = (on_drop is not None
+                       and isinstance(platform, FallingPlatform)
+                       and platform.state == "warning")
             platform.update(dt, player_bounds)
+            if warning and platform.state == "falling":
+                on_drop(platform)
         for hazard in self.hazards:
             hazard.update(dt)
 
     def hits_hazard(self, body: Box) -> bool:
-        return any(hazard.hits(body) for hazard in self.hazards)
+        return self.hit_hazard(body) is not None
+
+    def hit_hazard(self, body: Box):
+        return next((hazard for hazard in self.hazards if hazard.hits(body)),
+                    None)
 
     def animate_coins(self, dt: float) -> None:
         self.coin_time += dt

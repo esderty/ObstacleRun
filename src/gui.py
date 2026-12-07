@@ -1,7 +1,6 @@
 """Палитра, шрифт и переиспользуемые компоненты DirectGUI."""
 
 from math import cos, sin, tau
-from pathlib import Path
 
 from direct.gui import DirectGuiGlobals as DGG
 from direct.gui.DirectGui import DirectButton
@@ -12,6 +11,7 @@ from panda3d.core import (
     VirtualFileMountRamdisk, VirtualFileSystem,
 )
 
+from src import settings
 from src.geometry import make_mesh
 from src.results import Medal
 
@@ -38,8 +38,7 @@ BUTTON_COLORS = {
 
 
 def load_ui_font():
-    project = Path(__file__).resolve().parents[1]
-    path = project / "assets/fonts/NotoSans-Regular.ttf"
+    path = settings.ASSET_DIRECTORY / "fonts/NotoSans-Regular.ttf"
     data = path.read_bytes()
     vfs = VirtualFileSystem.get_global_ptr()
     mount = VirtualFileMountRamdisk()
@@ -80,8 +79,9 @@ def rectangle(parent, bounds, color=INK):
 
 
 class Widgets:
-    def __init__(self, font) -> None:
+    def __init__(self, font, sound=None) -> None:
         self.font = font
+        self.sound = sound
 
     def label(self, parent, value, x, z, size, *, color=TEXT,
               align=TextNode.A_left, wrap=None, layer=1):
@@ -97,14 +97,22 @@ class Widgets:
         primary = style == "primary"
         fg = INK if primary else TEXT
         anchor = 0.10 if align == TextNode.A_left else width / 2
-        return DirectButton(
+        def click():
+            if self.sound is not None:
+                self.sound("ui_click")
+            action()
+
+        button = DirectButton(
             parent=parent, text=title, text_font=self.font, text_scale=size,
             text_fg=fg, text_align=align, text_pos=(anchor, -size * 0.34),
             frameColor=BUTTON_COLORS[style], relief=DGG.FLAT,
             frameSize=(0, width, -height / 2, height / 2), pos=(x, 0, z),
             sortOrder=2, pressEffect=False, rolloverSound=None,
-            clickSound=None, command=action,
+            clickSound=None, command=click,
         )
+        if self.sound is not None:
+            button.bind(DGG.ENTER, lambda _event: self.sound("ui_hover"))
+        return button
 
 
 def shade(parent, left_alpha: float, right_alpha: float):

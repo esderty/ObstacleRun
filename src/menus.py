@@ -17,11 +17,11 @@ from src.settings_menu import build_settings
 
 
 class Menus:
-    def __init__(self, aspect_root, screen_root, font) -> None:
+    def __init__(self, aspect_root, screen_root, font, sound=None) -> None:
         self.root = aspect_root.attach_new_node("menus")
         self.scenic_shade = shade(screen_root, 0.91, 0.00)
         self.modal_shade = shade(screen_root, 0.57, 0.45)
-        self.widgets = Widgets(font)
+        self.widgets = Widgets(font, sound)
         self.aspect = 16 / 9
         self.page = None
         self.screen = None

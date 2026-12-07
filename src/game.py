@@ -14,6 +14,7 @@ from panda3d.core import (
 )
 
 from src import settings
+from src.audio import GameAudio
 from src.camera import CameraMode, CameraRig
 from src.display import Display
 from src.effects import Effect, Effects
@@ -22,9 +23,10 @@ from src.gui import load_ui_font
 from src.level import Level
 from src.lighting import SHADOW_MASK, SceneLight
 from src.menus import Menus
+from src.obstacles import Pendulum
 from src.pads import PadKind
 from src.player import Player
-from src.platforms import FallingPlatform
+from src.platforms import FallingPlatform, MovingPlatform
 from src.preferences import PreferencesStore
 from src.progress import RunProgress
 from src.results import FinishResult, RecordStore
@@ -37,6 +39,7 @@ class ObstacleRun(ShowBase):
         self, *, window_type: str | None = None,
         record_path: Path | None = None,
         preferences_path: Path | None = None,
+        audio_enabled: bool | None = None,
     ) -> None:
         project = Path(__file__).resolve().parents[1]
         preference_store = PreferencesStore(
@@ -45,6 +48,7 @@ class ObstacleRun(ShowBase):
         preferences = preference_store.load()
         width, height = settings.WINDOW_SIZE
         native = window_type not in ("none", "offscreen")
+        self._use_audio = native if audio_enabled is None else audio_enabled
         samples = 4 if native else 0
         load_prc_file_data(
             "Obstacle Run configuration",
@@ -53,7 +57,7 @@ class ObstacleRun(ShowBase):
             f"sync-video {int(preferences.vsync)}\n"
             f"framebuffer-multisample {int(native)}\n"
             f"multisamples {samples}\n"
-            "audio-library-name null",
+            "audio-library-name p3openal_audio",
         )
         super().__init__(windowType=window_type)
         self.disable_mouse()
@@ -63,11 +67,15 @@ class ObstacleRun(ShowBase):
         self.level = Level(self.render)
         self.level.environment.exclude_from_shadows(SHADOW_MASK)
         self.player = Player(self.render, self.level.start)
+        self.audio = GameAudio(self, self.player.root, preferences.audio,
+                               self._use_audio)
+        self._register_audio_sources()
         self.effects = Effects(self.render)
         self.sky = Sky(self.render) if self.camera is not None else None
         if self.sky is not None:
             self.sky.root.hide(SHADOW_MASK)
         self._dust_delay = self._portal_delay = self._victory_remaining = 0.0
+        self._fall_cued = False
         self.progress = RunProgress()
         self.store = RecordStore(record_path or project / "records.json")
         self.records = self.store.load()
@@ -87,7 +95,7 @@ class ObstacleRun(ShowBase):
                 self.a2dBottomCenter, font, len(self.level.checkpoints),
                 len(self.level.coins),
             )
-            self.menus = Menus(self.aspect2d, self.render2d, font)
+            self.menus = Menus(self.aspect2d, self.render2d, font, self.audio.ui)
             aspect = self.get_aspect_ratio()
             self.hud.resize(aspect)
             self.menus.resize(aspect)
@@ -108,6 +116,30 @@ class ObstacleRun(ShowBase):
         self.app.start()
         self._bind_controls()
         self.task_mgr.add(self._update, "obstacle-run-update")
+
+    def createBaseAudioManagers(self) -> None:
+        # ShowBase вызывает этот метод при запуске. Фоновые тесты идут без звука.
+        if self._use_audio:
+            super().createBaseAudioManagers()
+
+    def _register_audio_sources(self) -> None:
+        if self.audio.spatial is None:
+            return
+        level = self.level
+        for streak, width, _ in level.environment.streams:
+            source = streak.get_parent().attach_new_node("waterfall-audio")
+            source.set_z(-width * .20)
+            self.audio.add_emitter("waterfall", source)
+        for platform in level.dynamic_platforms:
+            if isinstance(platform, MovingPlatform):
+                self.audio.add_emitter("moving_platform", platform.root)
+        for beam in level.beams:
+            self.audio.add_emitter("beam_loop", beam.pivot)
+        for pendulum in level.pendulums:
+            self.audio.add_emitter("pendulum_loop", pendulum.weight)
+        gate = level.finish.platform.root.attach_new_node("arch-audio")
+        gate.set_pos(0, level.finish.OFFSET, 1.15)
+        self.audio.add_emitter("portal_loop", gate)
 
     def _bind_controls(self) -> None:
         for key in settings.MOVEMENT_KEYS:
@@ -143,6 +175,7 @@ class ObstacleRun(ShowBase):
         self._end_drag()
 
     def reset_run(self) -> None:
+        self.audio.reset_run()
         self.progress = RunProgress()
         self.result = None
         self.clear_input()
@@ -154,6 +187,7 @@ class ObstacleRun(ShowBase):
         self._refresh_hud(0.0)
 
     def _respawn(self) -> None:
+        self._fall_cued = False
         last = self.progress.last_checkpoint
         if last is None:
             self.player.respawn(settings.SPAWN_POSITION, self.level.start)
@@ -209,10 +243,13 @@ class ObstacleRun(ShowBase):
             self.menus.resize(aspect)
 
     def finalizeExit(self) -> None:
+        self.audio.close()
         self.task_mgr.stop()
 
     def destroy(self) -> None:
         self.task_mgr.remove("obstacle-run-update")
+        if hasattr(self, "audio"):
+            self.audio.close()
         if self.lighting is not None:
             self.lighting.close()
             self.lighting = None
@@ -237,6 +274,7 @@ class ObstacleRun(ShowBase):
                 self._victory_remaining = 0.0
                 if self.effects.particles:
                     self.effects.clear()
+            self.audio.update(dt)
         return task.cont
 
     def _advance_play(self, dt: float, frame_time: float) -> None:
@@ -265,10 +303,13 @@ class ObstacleRun(ShowBase):
 
     def _animate_player(self, dt: float) -> None:
         distance, landed = self.player.animate(dt)
+        self.audio.footsteps(self.player.traveller.stride, self.player.grounded,
+                             distance > .0001, landed)
         origin = self.player.position + Vec3(0, 0, .04)
         self._dust_delay -= dt
         if landed and self.player.grounded:
             self.effects.emit(Effect.LAND, origin)
+            self.audio.play("land")
         elif (self.player.grounded and distance > .012
               and self._dust_delay <= 0):
             dust = Effect.BOOST if self.player.boost_remaining else Effect.DUST
@@ -328,29 +369,45 @@ class ObstacleRun(ShowBase):
         self.progress.notice_remaining = max(
             0.0, self.progress.notice_remaining - dt,
         )
-        self.level.update(dt, self.player.bounds)
+        on_drop = self._platform_drop if self.audio.available else None
+        self.level.update(dt, self.player.bounds, on_drop)
         blocked = self.player.step(dt, movement, jump, self.level.platforms)
+        if self.player.jumped:
+            self.audio.play("jump")
         body = self.player.bounds
-        if blocked or self.level.hits_hazard(body):
+        hazard = None if blocked else self.level.hit_hazard(body)
+        if blocked or hazard is not None:
             self.progress.hits += 1
+            if blocked:
+                self.audio.play("impact")
+            elif isinstance(hazard, Pendulum):
+                self.audio.play("pendulum_hit")
+            else:
+                self.audio.play("beam_hit")
             self._respawn()
             self.effects.emit(Effect.RESPAWN, self.player.position)
+            self.audio.play("respawn")
             return True
+        if not self._fall_cued and body.minimum[2] < settings.AUDIO_FALL_HEIGHT:
+            self._fall_cued = True
+            self.audio.play("fall")
         if body.minimum[2] < settings.FALL_LIMIT:
             self.progress.falls += 1
             self._respawn()
             self.effects.emit(Effect.RESPAWN, self.player.position)
+            self.audio.play("respawn")
             return True
 
         support = self.player.support
-        if isinstance(support, FallingPlatform):
-            support.arm()
+        if isinstance(support, FallingPlatform) and support.arm():
+            self.audio.play("platform_warning")
         for index, checkpoint in enumerate(self.level.checkpoints):
             if support is not checkpoint.platform:
                 continue
             if self.progress.activate(index):
                 checkpoint.set_active(True)
                 self.effects.emit(Effect.CHECKPOINT, self.player.position)
+                self.audio.play("checkpoint")
 
         x, y, _ = self.player.position
         pad = self.level.pads.get(support)
@@ -361,8 +418,9 @@ class ObstacleRun(ShowBase):
             spring = pad.kind is PadKind.SPRING
             effect = Effect.SPRING if spring else Effect.BOOST
             self.effects.emit(effect, self.player.position)
+            self.audio.play("spring" if spring else "boost")
         self.progress.coins += self.level.collect_coins(
-            body, lambda center: self.effects.emit(Effect.COIN, center),
+            body, self._play_coin,
         )
         if self.level.finish.reached(support, x, y):
             self.progress.finished = True
@@ -375,4 +433,13 @@ class ObstacleRun(ShowBase):
                 origin = self.player.position + Vec3(side * .75, .48, 1.05)
                 self.effects.emit(Effect.WIN, origin)
             self.app.celebrate()
+            self.audio.victory(self.result.new_record)
         return False
+
+    def _platform_drop(self, platform) -> None:
+        if platform.root.get_distance(self.player.root) < 9:
+            self.audio.play("platform_drop")
+
+    def _play_coin(self, center) -> None:
+        self.effects.emit(Effect.COIN, center)
+        self.audio.play("coin")

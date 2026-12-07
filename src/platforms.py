@@ -172,10 +172,12 @@ class FallingPlatform(Platform):
             glow += .85 * abs(sin(self.elapsed * tau * 3))
         self.cracks.set_color_scale(glow, glow * .89, glow * .67, 1)
 
-    def arm(self) -> None:
+    def arm(self) -> bool:
         if self.state == "ready":
             self.state = "warning"
             self.deck.set_color(*WARNING)
+            return True
+        return False
 
     def update(self, dt: float, player_bounds: Box) -> None:
         self.delta = 0.0

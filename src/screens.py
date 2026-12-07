@@ -7,7 +7,8 @@ from enum import Enum, auto
 from panda3d.core import WindowProperties
 
 from src.display import Display, VideoTrial
-from src.preferences import Preferences, PreferencesStore, VideoMode
+from src.preferences import AudioPreferences, Preferences, PreferencesStore
+from src.preferences import VideoMode
 from src.results import Records
 
 
@@ -46,6 +47,8 @@ class Screens:
         self.draft = preferences
         self.menu = menu
         self.stack = [Screen.MAIN]
+        self.settings_audio = False
+        self._shown = None
         self.confirmation: Confirmation | None = None
         self.trial: VideoTrial | None = None
         self.message = ""
@@ -78,6 +81,18 @@ class Screens:
     def _show(self) -> None:
         self.game.clear_input()
         playing = self.current is Screen.PLAYING
+        base = self.stack[0]
+        music = "menu" if self.shows_demo else (
+            "run" if base is Screen.PLAYING else "victory"
+        )
+        audio = self.game.audio
+        audio.scene(music, playing)
+        if self._shown is not None and self.current is not self._shown:
+            if self.current in (Screen.PAUSE, Screen.CONFIRM, Screen.VIDEO):
+                audio.ui("ui_open")
+            elif self.current not in (Screen.CELEBRATION, Screen.VICTORY):
+                audio.ui("ui_change")
+        self._shown = self.current
         if self.display.native:
             window = WindowProperties()
             hidden = playing or self.current is Screen.CELEBRATION
@@ -102,6 +117,7 @@ class Screens:
             native_size = self.display.native and w >= 640 and h >= 480
             video = current if native_size else self.preferences.video
             self.draft = replace(self.preferences, video=video)
+            self.settings_audio = False
         self.stack.append(screen)
         self._show()
 
@@ -109,6 +125,9 @@ class Screens:
         if self.current is Screen.VIDEO:
             self.cancel_video()
         elif len(self.stack) > 1:
+            if self.current is Screen.SETTINGS:
+                self.game.audio.cancel_preview(self.preferences.audio)
+            self.game.audio.ui("ui_cancel")
             self.stack.pop()
             self.confirmation = None
             self.message = ""
@@ -140,6 +159,7 @@ class Screens:
 
     def accept_confirmation(self) -> None:
         if self.current is Screen.CONFIRM and self.confirmation is not None:
+            self.game.audio.ui("ui_confirm")
             action = self.confirmation.action
             self.confirmation = None
             action()
@@ -200,6 +220,35 @@ class Screens:
         else:
             self._commit(self.draft)
 
+    def show_audio_settings(self, show: bool) -> None:
+        if show != self.settings_audio:
+            self.settings_audio = show
+            self.game.audio.ui("ui_change")
+            self._show()
+
+    def preview_audio(self, audio: AudioPreferences) -> None:
+        if audio != self.draft.audio:
+            self.draft = replace(self.draft, audio=audio)
+            self.game.audio.configure(audio)
+
+    def toggle_mute(self) -> None:
+        audio = self.draft.audio
+        self.preview_audio(replace(audio, muted=not audio.muted))
+        self._show()
+
+    def reset_settings(self) -> None:
+        defaults = Preferences()
+        options = self.display.resolutions(False)
+        if defaults.video.size not in options:
+            width, height = defaults.video.size
+            size = min(options, key=lambda mode: abs(mode[0] - width)
+                       + abs(mode[1] - height))
+            defaults = replace(defaults, video=VideoMode(size))
+        self.draft = defaults
+        self.game.audio.configure(defaults.audio)
+        self.message = ""
+        self._show()
+
     def keep_video(self) -> None:
         if self.current is Screen.VIDEO and self.can_keep_video:
             candidate = self.trial.candidate
@@ -215,6 +264,8 @@ class Screens:
         self.display.request(previous)
         self.stack.pop()
         self.draft = replace(self.preferences, video=previous)
+        self.game.audio.cancel_preview(self.preferences.audio)
+        self.game.audio.ui("ui_cancel")
         self.message = "Прежний видеорежим восстановлен"
         self._show()
 
@@ -244,6 +295,7 @@ class Screens:
     def _commit(self, preferences: Preferences) -> None:
         self.preferences = self.draft = preferences
         self._apply_controls_and_rendering()
+        self.game.audio.ui("ui_confirm")
         if not self.store.save(preferences):
             self.message = "Применено на время сеанса. Файл недоступен"
         elif preferences.vsync != self.startup_vsync:
@@ -254,6 +306,7 @@ class Screens:
 
     def _apply_controls_and_rendering(self) -> None:
         preferences = self.preferences
+        self.game.audio.configure(preferences.audio)
         self.game.camera_rig.configure(
             preferences.camera_mode, preferences.sensitivity,
             preferences.invert_y, preferences.camera_distance,

@@ -40,6 +40,7 @@ class Player:
         self.heading = 0.0
         self._visual_distance = 0.0
         self._landed = False
+        self.jumped = False
         self.traveller.reset()
         self.root.set_pos(*self._position)
 
@@ -48,6 +49,7 @@ class Player:
         platforms: tuple[Platform, ...],
     ) -> bool:
         """Выполняет физический подшаг и сообщает о зажатии настилом."""
+        self.jumped = False
         colliders = tuple(p.bounds for p in platforms if p.bounds is not None)
         if self.support is not None and self.support.bounds is None:
             self.support = None
@@ -70,6 +72,7 @@ class Player:
 
         if jump and self.grounded:
             self.vertical_speed = settings.JUMP_SPEED
+            self.jumped = True
         self.vertical_speed -= settings.GRAVITY * dt
         contact = move_on_axis(
             self._position, 2, self.vertical_speed * dt, colliders,

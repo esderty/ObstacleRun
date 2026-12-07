@@ -1,7 +1,14 @@
 """Настраиваемые параметры первого уровня и управления."""
 
+import sys
+from pathlib import Path
+
 WINDOW_TITLE = "Obstacle Run"
-VERSION = "0.5.0"
+VERSION = "0.6.0"
+ASSET_DIRECTORY = (
+    Path(sys.executable).parent if getattr(sys, "frozen", False)
+    else Path(__file__).resolve().parents[1]
+) / "assets"
 WINDOW_SIZE = (1280, 720)
 SKY_COLOR = (0.66, 0.82, 0.89, 1.0)
 SCENERY_SEED = 30905
@@ -10,6 +17,12 @@ VIDEO_PREVIEW_SECONDS = 12.0
 FPS_LIMITS = (0, 30, 60, 90, 120, 144, 165, 240)
 MOUSE_SENSITIVITIES = (0.12, 0.18, 0.24, 0.32, 0.42, 0.55)
 CAMERA_DISTANCES = (0.75, 0.90, 1.0, 1.20, 1.40)
+
+AUDIO_FADE_SECONDS = 0.32
+AUDIO_SPATIAL_LIMIT = 4
+AUDIO_EFFECT_LIMIT = 6
+AUDIO_PAUSE_GAIN = 0.42
+AUDIO_FALL_HEIGHT = -1.5
 
 MOVE_SPEED = 5.7
 JUMP_SPEED = 8.1

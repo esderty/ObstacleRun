@@ -1,7 +1,7 @@
 """Типы настроек и отдельный файл профиля игры."""
 
 import json
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from enum import Enum
 from pathlib import Path
 
@@ -23,6 +23,30 @@ class VideoMode:
 
 
 @dataclass(frozen=True)
+class AudioPreferences:
+    master: int = 80
+    music: int = 55
+    effects: int = 80
+    ambience: int = 55
+    interface: int = 65
+    muted: bool = False
+
+    @classmethod
+    def from_json(cls, data) -> "AudioPreferences":
+        if not isinstance(data, dict):
+            return cls()
+        defaults = asdict(cls())
+        for field in defaults:
+            value = data.get(field)
+            if field == "muted":
+                if type(value) is bool:
+                    defaults[field] = value
+            elif type(value) is int and 0 <= value <= 100:
+                defaults[field] = value
+        return cls(**defaults)
+
+
+@dataclass(frozen=True)
 class Preferences:
     video: VideoMode = VideoMode()
     vsync: bool = True
@@ -32,6 +56,7 @@ class Preferences:
     invert_y: bool = False
     camera_distance: float = 1.0
     camera_mode: CameraMode = CameraMode.FOLLOW
+    audio: AudioPreferences = AudioPreferences()
 
 
 class PreferencesStore:
@@ -65,6 +90,7 @@ class PreferencesStore:
                 VideoMode((width, height), fullscreen), vsync, fps,
                 Quality[data["quality"]], sensitivity, invert, distance,
                 CameraMode[data["camera_mode"]],
+                AudioPreferences.from_json(data.get("audio")),
             )
         except (OSError, ValueError, TypeError, KeyError, RecursionError):
             return Preferences()
@@ -81,4 +107,5 @@ class PreferencesStore:
             "invert_y": preferences.invert_y,
             "camera_distance": preferences.camera_distance,
             "camera_mode": preferences.camera_mode.name,
+            "audio": asdict(preferences.audio),
         })
