@@ -44,7 +44,14 @@
   {
     "id": "machines",
     "name": "Небесные механизмы",
-    "levels": []
+    "levels": ["machines-1", "machines-2", "machines-3"],
+    "style": {
+      "terrain": "factory",
+      "scenery_seed": 58991,
+      "sky_color": [0.50, 0.67, 0.77, 1],
+      "sun_color": [0.71, 0.63, 0.49, 1],
+      "ambient_color": [0.57, 0.63, 0.68, 1]
+    }
   },
   {
     "id": "ice",

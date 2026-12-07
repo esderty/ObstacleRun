@@ -5,7 +5,8 @@ from panda3d.core import NodePath, Vec3
 from src import settings
 from src.campaign import Biome, Course
 from src.collectibles import Coin
-from src.environment import Environment, RUINS_PALETTE
+from src.environment import Environment, FACTORY_PALETTE, RUINS_PALETTE
+from src.factory import ControlledLift, OrbitalPlatform, decorate_factory
 from src.geometry import make_block, make_mesh
 from src.lighting import SHADOW_MASK
 from src.markers import Checkpoint, FinishGate, GoalBeacon, ReturnPortal
@@ -23,6 +24,13 @@ class Level:
         self.course = course
         self.root = parent.attach_new_node("level")
         self.ruins = biome.style.get("terrain") == "ruins"
+        self.factory = biome.style.get("terrain") == "factory"
+        self.orbits = course.mechanisms.get("orbits", ())
+        self.orbital_decks = {
+            index: (orbit, orbit.get("phase", 0) + slot * 360 / len(orbit["platforms"]))
+            for orbit in self.orbits for slot, index in enumerate(orbit["platforms"])
+        }
+        self.driven = {item["platform"] for item in course.mechanisms.get("drives", ())}
         self.bridges = {item["platform"]: item for item in
                         course.mechanisms.get("bridges", ())}
         group_size = settings.TERRAIN_BATCH_SIZE
@@ -40,7 +48,7 @@ class Level:
             foundation.flatten_strong()
         self.dynamic_platforms = tuple(
             platform for platform in self.platforms
-            if isinstance(platform, (MovingPlatform, FallingPlatform))
+            if isinstance(platform, (MovingPlatform, FallingPlatform, OrbitalPlatform))
         )
         self.start = self.platforms[course.spawn["platform"]]
         self.spawn = self.position(course.spawn["platform"], course.spawn["offset"])
@@ -90,7 +98,10 @@ class Level:
                                        course.layout)
         if self.ruins:
             decorate_ruins(self.platforms, self.bridges, course.moving)
-        if course.tower:
+        if self.factory:
+            decorate_factory(self.platforms, set(self.bridges) | self.orbital_decks.keys(),
+                             self.root, self.orbits, course.tower)
+        elif course.tower:
             build_tower(self.root, *course.tower)
 
     def close(self) -> None:
@@ -194,20 +205,25 @@ class Level:
         top: float, *, foundation_batch: NodePath,
     ) -> Platform:
         position, size = (x, y, top), (width, length)
-        palette = RUINS_PALETTE if self.ruins else None
+        palette = FACTORY_PALETTE if self.factory else RUINS_PALETTE if self.ruins else None
+        style = {"palette": palette, "plants": not self.factory}
         if index in self.bridges:
             return Bridge(self.root, index, position, size,
                           warning=self.bridges[index].get("warning", .9),
-                          palette=palette)
+                          **style)
         if index in self.course.moving:
-            return MovingPlatform(
+            builder = ControlledLift if index in self.driven else MovingPlatform
+            return builder(
                 self.root, index, position, size,
-                self.course.moving[index], palette=palette,
+                self.course.moving[index], **style,
             )
+        if index in self.orbital_decks:
+            orbit, phase = self.orbital_decks[index]
+            return OrbitalPlatform(self.root, index, position, size, orbit, phase, **style)
         if index in self.course.falling:
-            return FallingPlatform(self.root, index, position, size, palette=palette)
+            return FallingPlatform(self.root, index, position, size, **style)
         return Platform(self.root, index, position, size,
-                        foundation_batch=foundation_batch, palette=palette)
+                        foundation_batch=foundation_batch, **style)
 
     def _mark_start(self) -> None:
         for x in (-0.42, 0.0, 0.42):

@@ -48,6 +48,7 @@ class Player:
         self, dt: float, movement: tuple[float, float], jump: bool,
         platforms: tuple[Platform, ...],
         solids: tuple[Box, ...] = (),
+        ground_velocity: tuple[float, float] = (0.0, 0.0),
     ) -> bool:
         """Выполняет физический подшаг и сообщает о зажатии настилом."""
         self.jumped = False
@@ -56,8 +57,14 @@ class Player:
             self.support = None
         was_grounded = self.grounded
         for platform in platforms:
-            if platform.delta and self._follow_platform(platform, colliders):
+            shifts = platform.displacement
+            if shifts and self._follow_platform(platform, colliders, shifts):
                 return True
+
+        if self.grounded and not jump:
+            for axis, velocity in enumerate(ground_velocity):
+                if velocity:
+                    move_on_axis(self._position, axis, velocity * dt, colliders)
 
         dx, dy = movement
         length = hypot(dx, dy)
@@ -110,26 +117,28 @@ class Player:
         return True
 
     def _follow_platform(
-        self, platform: Platform, colliders: tuple[Box, ...],
+        self, platform: Platform, colliders: tuple[Box, ...], shifts,
     ) -> bool:
         previous, current = platform.previous_bounds, platform.bounds
         if previous is None or current is None:
             return False
-        axis = platform.motion_axis
-        shift = platform.delta
-        if platform is not self.support:
-            # В системе платформы игрок движется навстречу её старой грани.
-            relative = self._position.copy()
-            contact = move_on_axis(
-                relative, axis, -shift, (previous,),
-            )
-            if contact is None:
-                return False
-            shift += relative[axis] - self._position[axis]
-
         others = tuple(box for box in colliders if box is not current)
-        move_on_axis(self._position, axis, shift, others)
-        return self.bounds.overlaps(current, tolerance=1e-8)
+        for index, (axis, shift) in enumerate(shifts):
+            # Для орбиты проверяем обе грани последовательно за один подшаг.
+            offset = [0.0, 0.0, 0.0]
+            offset[axis] = shift
+            moved = current if index == len(shifts) - 1 else previous.translated(offset)
+            if platform is not self.support:
+                relative = self._position.copy()
+                if move_on_axis(relative, axis, -shift, (previous,)) is None:
+                    previous = moved
+                    continue
+                shift += relative[axis] - self._position[axis]
+            move_on_axis(self._position, axis, shift, others)
+            if self.bounds.overlaps(moved, tolerance=1e-8):
+                return True
+            previous = moved
+        return False
 
     def animate(self, dt: float, *, win: bool = False) -> tuple[float, bool]:
         moved, landed = self._visual_distance, self._landed

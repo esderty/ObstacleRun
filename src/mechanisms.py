@@ -5,6 +5,7 @@ from math import ceil, sin, tau
 
 from panda3d.core import LineSegs, NodePath, Point3, Vec3
 
+from src.factory import Barrier, Conveyor, Lever, Press
 from src.geometry import make_block, make_disc, make_faceted
 from src.markers import GoalBeacon, _on_marker
 from src.physics import Box
@@ -306,7 +307,17 @@ class Mechanisms:
         self.spikes = tuple(Spikes(parent, **item) for item in config.get("spikes", ()))
         self.launchers = tuple(Launcher(parent, **item)
                                for item in config.get("launchers", ()))
-        self.plate_targets = {target for plate in self.plates for target in plate.targets}
+        self.levers = tuple(Lever(platforms, **item) for item in config.get("levers", ()))
+        self.controls = (*self.plates, *self.levers)
+        self.controlled = {target for control in self.controls for target in control.targets}
+        self.conveyors = {platforms[item["platform"]]: Conveyor(platforms, **item)
+                          for item in config.get("conveyors", ())}
+        self.presses = tuple(Press(parent, **item) for item in config.get("presses", ()))
+        self.barriers = tuple(Barrier(parent, **item) for item in config.get("barriers", ()))
+        self.cycles = (*self.presses, *self.barriers)
+        self.drives = {item["id"]: (platforms[item["platform"]],
+                                    frozenset(item.get("requires", ())))
+                       for item in config.get("drives", ())}
         self.walls = tuple(Box.centered(center, size)
                            for center, size in config.get("walls", ()))
         for center, size in config.get("walls", ()):
@@ -331,27 +342,46 @@ class Mechanisms:
     def reset(self):
         self.clock = 0.0
         self.shown_hints = set()
-        for item in (*self.bridges.values(), *self.plates, *self.doors,
-                     *self.spikes, *self.launchers):
+        for item in (*self.bridges.values(), *self.controls, *self.doors, *self.spikes,
+                     *self.launchers, *self.conveyors.values(), *self.cycles):
             item.reset()
+        for trap in self.cycles:
+            if trap.id in self.controlled:
+                trap.advance(0.0, False)
+        for lift, _ in self.drives.values():
+            lift.reset()
 
-    def advance(self, dt, body, keys):
+    def nearby_lever(self, support, x, y):
+        return next((lever for lever in self.levers if lever.in_range(support, x, y)), None)
+
+    def advance(self, dt, body, keys, on_warning=None):
         self.clock += dt
         power = {}
         for plate in self.plates:
             plate.update(dt)
-            if plate.active:
-                for target in plate.targets:
-                    duration = float("inf") if plate.latched else plate.remaining
+        for control in self.controls:
+            if control.active:
+                timed = isinstance(control, Plate) and not control.latched
+                duration = control.remaining if timed else float("inf")
+                for target in control.targets:
                     power[target] = max(power.get(target, 0.0), duration)
         for door in self.doors:
-            powered = (door.id not in self.plate_targets or door.id in power)
+            powered = (door.id not in self.controlled or door.id in power)
             door.update(dt, powered and door.requires <= keys, body)
         for key, bridge in self.bridges.items():
-            duration = power.get(key, 0.0) if key in self.plate_targets else float("inf")
+            duration = power.get(key, 0.0) if key in self.controlled else float("inf")
             if not self.bridge_requirements[key] <= keys:
                 duration = 0.0
             bridge.update(duration, self.clock, body)
+        for conveyor in self.conveyors.values():
+            conveyor.advance(dt, conveyor.id in power)
+        for key, (lift, requires) in self.drives.items():
+            lift.enabled = requires <= keys and (key not in self.controlled or key in power)
+        for trap in self.cycles:
+            old = trap.state
+            trap.advance(dt, trap.id not in self.controlled or trap.id in power)
+            if on_warning is not None and old != "warning" and trap.state == "warning":
+                on_warning(trap.center)
         for trap in self.spikes:
             trap.update(self.clock)
         if self.launchers:
@@ -361,5 +391,5 @@ class Mechanisms:
                 launcher.update(dt, boxes)
 
     def hit(self, body):
-        return next((trap for trap in (*self.spikes, *self.launchers)
+        return next((trap for trap in (*self.spikes, *self.launchers, *self.cycles)
                      if trap.hits(body)), None)

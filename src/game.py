@@ -123,6 +123,7 @@ class ObstacleRun(ShowBase):
 
         self.pressed_keys: set[str] = set()
         self.jump_requested = False
+        self._interact_held = False
         self._mouse_state: tuple[bool, bool] | None = None
         self._pointer_center: tuple[int, int] | None = None
         self.clock = ClockObject.get_global_clock()
@@ -158,6 +159,8 @@ class ObstacleRun(ShowBase):
             self.a2dTopLeft, self.a2dTopCenter, self.a2dTopRight,
             self.a2dBottomCenter, self._font, len(self.level.checkpoints),
             len(self.level.coins), len(self.level.course.goals), self.level.key_ids,
+            self.level.course.generator_ids,
+            bool(self.level.mechanisms and self.level.mechanisms.levers),
         )
         self.hud.resize(self.get_aspect_ratio())
 
@@ -215,6 +218,8 @@ class ObstacleRun(ShowBase):
             self.accept(key, self._press_movement_key, [key])
             self.accept(f"{key}-up", self.pressed_keys.discard, [key])
         self.accept("space", self._request_jump)
+        self.accept("e", self._interact)
+        self.accept("e-up", self._release_interaction)
         self.accept("r", self.app.request_restart)
         self.accept("escape", self.app.escape)
         self.accept("c", self._cycle_camera)
@@ -241,6 +246,31 @@ class ObstacleRun(ShowBase):
         self.pressed_keys.clear()
         self.jump_requested = False
         self._pointer_center = None
+
+    def _nearby_lever(self):
+        mechanisms = self.level.mechanisms
+        if mechanisms is not None and self._can_move:
+            x, y, _ = self.player.position
+            return mechanisms.nearby_lever(self.player.support, x, y)
+        return None
+
+    def _interact(self) -> None:
+        if self._interact_held:
+            return
+        self._interact_held = True
+        lever = self._nearby_lever()
+        if lever is None:
+            return
+        self.progress.started = True
+        lever.toggle()
+        if lever.objective:
+            self.progress.objectives.add(lever.objective)
+            self.level.finish.set_unlocked(self.level.required <= self.progress.objectives)
+        self.progress.notify(lever.hint)
+        self.audio.play("checkpoint")
+
+    def _release_interaction(self) -> None:
+        self._interact_held = False
 
     @property
     def orbit_mouse(self) -> bool:
@@ -346,6 +376,7 @@ class ObstacleRun(ShowBase):
             return
         if not window.get_properties().get_foreground():
             self.clear_input()
+            self._release_interaction()
         self.sync_pointer()
         if self.hud is not None:
             aspect = self.get_aspect_ratio()
@@ -475,7 +506,7 @@ class ObstacleRun(ShowBase):
         if self.hud is not None:
             self.hud.update(
                 self.progress, self.camera_rig.mode,
-                self.player.boost_remaining, dt,
+                self.player.boost_remaining, dt, self._nearby_lever() is not None,
             )
 
     def _step(
@@ -489,13 +520,18 @@ class ObstacleRun(ShowBase):
         on_drop = self._platform_drop if self.audio.available else None
         self.level.update(dt, self.player.bounds, on_drop)
         mechanisms = self.level.mechanisms
+        surface = (0.0, 0.0)
         if mechanisms is not None:
-            mechanisms.advance(dt, self.player.bounds, self.progress.objectives)
+            mechanisms.advance(dt, self.player.bounds, self.progress.objectives,
+                               self._mechanism_warning if self.audio.available else None)
+            belt = mechanisms.conveyors.get(self.player.support)
+            if belt is not None:
+                surface = belt.velocity
         if self.death is not None:
             self._advance_death(dt)
             return True
         solids = mechanisms.solids if mechanisms is not None else ()
-        blocked = self.player.step(dt, movement, jump, self.level.platforms, solids)
+        blocked = self.player.step(dt, movement, jump, self.level.platforms, solids, surface)
         if self.player.jumped:
             self.audio.play("jump")
         body = self.player.bounds
@@ -555,7 +591,10 @@ class ObstacleRun(ShowBase):
         if reached and not finish.unlocked and not self._at_gate:
             found = len(self.progress.objectives & self.level.required)
             total = len(self.level.required)
-            label = "Ключи" if self.level.required <= self.level.key_ids else "Маяки"
+            if self.level.required <= self.level.course.generator_ids:
+                label = "Генераторы"
+            else:
+                label = "Ключи" if self.level.required <= self.level.key_ids else "Маяки"
             self.progress.notify(f"Финиш закрыт · {label}: {found}/{total}")
         self._at_gate = reached
         if reached and finish.unlocked:
@@ -648,6 +687,10 @@ class ObstacleRun(ShowBase):
     def _platform_drop(self, platform) -> None:
         if platform.root.get_distance(self.player.root) < 9:
             self.audio.play("platform_drop")
+
+    def _mechanism_warning(self, position) -> None:
+        if (self.player.position - Vec3(*position)).length_squared() < 100:
+            self.audio.play("platform_warning")
 
     def _play_coin(self, center) -> None:
         self.effects.emit(Effect.COIN, center)

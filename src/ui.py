@@ -15,12 +15,14 @@ class HUD:
     def __init__(
         self, top_left, top_center, top_right, bottom, font,
         checkpoints, coins, objectives=0, keys=frozenset(),
+        generators=frozenset(), interaction=False,
     ) -> None:
         self.widgets = Widgets(font)
         self.total_checkpoints = checkpoints
         self.total_coins = coins
         self.total_objectives = objectives
         self.key_ids = keys
+        self.generator_ids = generators
         self.left = self._anchor(top_left, 0.045, -0.047)
         self.center = self._anchor(top_center, 0, -0.047)
         self.right = self._anchor(top_right, -0.045, -0.047)
@@ -54,8 +56,9 @@ class HUD:
 
         rectangle(self.center, (-0.38, 0.38, -0.131, 0))
         self.points = self._center(self.center, "", 0, -0.051, 0.040)
-        if objectives or keys:
-            rectangle(self.center, (-.26, .26, -.208, -.139))
+        if objectives or keys or generators:
+            half = .36 if generators else .26
+            rectangle(self.center, (-half, half, -.208, -.139))
             self.objectives = self._center(self.center, "", 0, -.184, .041,
                                            color=GOLD)
         spacing = min(.092, .70 / max(1, checkpoints))
@@ -80,6 +83,9 @@ class HUD:
         rectangle(self.notice, (-0.78, 0.78, -0.045, 0.045))
         rectangle(self.notice, (-0.78, -0.77, -0.045, 0.045), TEAL)
         self.notice_text = self._center(self.notice, "", 0, -.013, .041, color=TEAL)
+        self.interaction = None
+        if interaction:
+            self.interaction = self._center(self.bottom, "", 0, .224, .046, color=GOLD)
 
     @staticmethod
     def _anchor(parent, x, z):
@@ -109,6 +115,7 @@ class HUD:
 
     def update(
         self, progress: RunProgress, mode: CameraMode, boost: float, dt: float,
+        interactive=False,
     ) -> None:
         time = format_time(progress.elapsed)
         points = frozenset(progress.checkpoints)
@@ -119,11 +126,14 @@ class HUD:
         self._set_text(self.hits, f"Столкновения  {progress.hits}")
         extra = []
         if self.total_objectives:
-            beacons = len(progress.objectives - self.key_ids)
+            beacons = len(progress.objectives - self.key_ids - self.generator_ids)
             extra.append(f"Маяки: {beacons}/{self.total_objectives}")
         if self.key_ids:
             keys = len(progress.objectives & self.key_ids)
             extra.append(f"Ключи: {keys}/{len(self.key_ids)}")
+        if self.generator_ids:
+            generators = len(progress.objectives & self.generator_ids)
+            extra.append(f"Генераторы: {generators}/{len(self.generator_ids)}")
         if extra:
             self._set_text(self.objectives, "   ".join(extra))
         if self._stats.get("points") != points:
@@ -143,6 +153,8 @@ class HUD:
         self._animate_pickup(progress.coins, dt)
         self._set_text(self.notice_text, progress.notice)
         self._animate_notice(progress.notice_remaining)
+        if self.interaction is not None:
+            self._set_text(self.interaction, "E — активировать" if interactive else "")
 
     @staticmethod
     def _set_text(label, text):

@@ -48,6 +48,11 @@ class Course:
     def record_key(self) -> str:
         return self.id if self.revision == 1 else f"{self.id}@{self.revision}"
 
+    @property
+    def generator_ids(self):
+        return frozenset(item["objective"] for item in self.mechanisms.get("levers", ())
+                         if item.get("objective"))
+
     @classmethod
     def read(cls, path: Path) -> "Course":
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -70,7 +75,15 @@ class Course:
         plates = self.mechanisms.get("plates", ())
         bridges = self.mechanisms.get("bridges", ())
         doors = self.mechanisms.get("doors", ())
-        targets = {item["id"] for item in (*bridges, *doors)}
+        levers = self.mechanisms.get("levers", ())
+        conveyors = self.mechanisms.get("conveyors", ())
+        drives = self.mechanisms.get("drives", ())
+        orbits = self.mechanisms.get("orbits", ())
+        presses = self.mechanisms.get("presses", ())
+        barriers = self.mechanisms.get("barriers", ())
+        endpoints = (*bridges, *doors, *conveyors, *drives, *presses, *barriers)
+        targets = {item["id"] for item in endpoints}
+        seats = [i for orbit in orbits for i in orbit["platforms"]]
         refs = [*self.moving, *self.falling, *self.pads, *self.landmarks.values(),
                 self.spawn["platform"],
                 self.finish["platform"], *(row[0] for row in self.beams),
@@ -79,19 +92,43 @@ class Course:
                 *(index for link in self.links for index in link),
                 *(row[2] for row in objectives),
                 *(row[key] for row in self.returns for key in (0, 3)),
-                *(item["platform"] for item in (*plates, *bridges)),
+                *(item["platform"] for item in (*plates, *bridges, *levers, *conveyors, *drives)),
+                *seats,
                 *(row[0] for row in self.mechanisms.get("hints", ()))]
         goals = {row[0] for row in objectives}
-        controlled = {target for plate in plates for target in plate["targets"]}
+        all_goals = goals | self.generator_ids
+        controlled = {target for control in (*plates, *levers)
+                      for target in control.get("targets", ())}
         bridge_indices = {item["platform"] for item in bridges}
         if (type(self.revision) is not int or self.revision < 1
                 or (self.tower and len(self.tower) != 3)
                 or any(type(i) is not int or not 0 <= i < len(self.platforms) for i in refs)
                 or any(len(row) != 5 or min(row[2:4]) <= 0 for row in self.platforms)
                 or len(goals) != len(objectives)
-                or not set(self.finish.get("requires", ())) <= goals
+                or not set(self.finish.get("requires", ())) <= all_goals
                 or any(row[6] not in goals for row in self.returns)
-                or len(targets) != len(bridges) + len(doors)
+                or len(targets) != len(endpoints)
+                or len(self.generator_ids) != sum(bool(item.get("objective")) for item in levers)
+                or self.generator_ids & goals
+                or any(item.get("objective") and not item.get("latch") for item in levers)
+                or len(seats) != len(set(seats))
+                or set(seats).intersection((*self.moving, *self.falling, *bridge_indices))
+                or any(not item["platforms"] or min(item["radius"], item["speed"]) <= 0
+                       or item.get("direction", 1) not in (-1, 1) for item in orbits)
+                or len({item["platform"] for item in drives}) != len(drives)
+                or any(item["platform"] not in self.moving
+                       or self.moving[item["platform"]][0] != 2
+                       or not set(item.get("requires", ())) <= all_goals for item in drives)
+                or len({item["platform"] for item in conveyors}) != len(conveyors)
+                or any(item["speed"] <= 0 or len(item["direction"]) != 2
+                       or sum(abs(k) for k in item["direction"]) != 1
+                       or any(k not in (-1, 0, 1) for k in item["direction"])
+                       or item.get("initial", 1) not in (-1, 0, 1)
+                       or item.get("mode", "reverse") not in ("reverse", "start")
+                       or item.get("kind", "forward") not in ("forward", "reverse", "cross")
+                       for item in conveyors)
+                or any(len(item["cycle"]) != length or min(*item["cycle"], *item["size"]) <= 0
+                       for family, length in ((presses, 5), (barriers, 3)) for item in family)
                 or len(bridge_indices) != len(bridges)
                 or bridge_indices.intersection((*self.moving, *self.falling))
                 or self.spawn["platform"] in bridge_indices
@@ -101,7 +138,7 @@ class Course:
                 or any(not item["targets"] or
                        (item.get("duration") is not None and item["duration"] <= 0)
                        for item in plates)
-                or any(not set(item.get("requires", ())) <= goals
+                or any(not set(item.get("requires", ())) <= all_goals
                        or (item["id"] not in controlled and not item.get("requires"))
                        for item in (*bridges, *doors))
                 or any(item["period"] <= item.get("warning", .65)

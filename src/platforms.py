@@ -30,7 +30,7 @@ class Platform:
         origin: tuple[float, float, float], size: tuple[float, float],
         color: tuple[float, float, float, float] = DECK,
         *, foundation_batch: NodePath | None = None,
-        palette=None,
+        palette=None, plants=True,
     ) -> None:
         self.origin = origin
         self.size = size
@@ -60,7 +60,7 @@ class Platform:
             foundation.wrt_reparent_to(foundation_batch)
         self.vegetation = (platform_details(
             self.root, size, palette, rng, rich=index < 7 or index >= 33,
-        ) if not stone_deck or min(size) >= 4 else None)
+        ) if plants and (not stone_deck or min(size) >= 4) else None)
 
         self.home_bounds = Box(
             (-width / 2, -length / 2, -DECK_DEPTH),
@@ -97,6 +97,10 @@ class Platform:
         self.bounds = self.home_bounds.translated(displacement)
         self.root.set_pos(*(a + b for a, b in zip(self.origin, displacement)))
 
+    @property
+    def displacement(self):
+        return ((self.motion_axis, self.delta),) if self.delta else ()
+
     def reset(self) -> None:
         self.offset = self.delta = 0.0
         self.bounds = self.previous_bounds = self.home_bounds
@@ -109,8 +113,9 @@ class MovingPlatform(Platform):
         super().__init__(parent, index, origin, size, BLUE, **style)
         axis, amplitude, period, *dock = motion
         self.motion_axis, self.amplitude, self.period = axis, amplitude, period
-        self.dwell, self.direction = dock or (0, 1)
-        self.elapsed = 0.0
+        self.dwell, self.direction = dock[:2] or (0, 1)
+        self.phase = dock[2] % period if len(dock) > 2 else 0.0
+        self.elapsed = self.phase
         self.markers = self.root.attach_new_node("motion-arrows")
         self.markers.set_light_off()
         self.markers.hide(SHADOW_MASK)
@@ -119,6 +124,13 @@ class MovingPlatform(Platform):
         self.markers.flatten_strong()
         if self.dwell:
             self._make_guide(parent)
+        self._place_at_phase()
+
+    def _place_at_phase(self):
+        if self.phase:
+            self._move_to(self.offset_at(self.phase))
+            self.previous_bounds = self.bounds
+            self.delta = 0.0
 
     def _make_guide(self, parent):
         rail = LineSegs("dock-guide")
@@ -174,7 +186,8 @@ class MovingPlatform(Platform):
 
     def reset(self) -> None:
         super().reset()
-        self.elapsed = 0.0
+        self.elapsed = self.phase
+        self._place_at_phase()
 
 
 class FallingPlatform(Platform):
