@@ -1,0 +1,378 @@
+"""Сборка приложения Panda3D и игровой цикл."""
+
+from math import ceil
+from pathlib import Path
+
+from direct.showbase.ShowBase import ShowBase
+from direct.task.Task import Task
+from panda3d.core import (
+    ClockObject,
+    GraphicsWindow,
+    Point3,
+    Vec3,
+    load_prc_file_data,
+)
+
+from src import settings
+from src.camera import CameraMode, CameraRig
+from src.display import Display
+from src.effects import Effect, Effects
+from src.environment import Sky
+from src.gui import load_ui_font
+from src.level import Level
+from src.lighting import SHADOW_MASK, SceneLight
+from src.menus import Menus
+from src.pads import PadKind
+from src.player import Player
+from src.platforms import FallingPlatform
+from src.preferences import PreferencesStore
+from src.progress import RunProgress
+from src.results import FinishResult, RecordStore
+from src.screens import Screen, Screens
+from src.ui import HUD
+
+
+class ObstacleRun(ShowBase):
+    def __init__(
+        self, *, window_type: str | None = None,
+        record_path: Path | None = None,
+        preferences_path: Path | None = None,
+    ) -> None:
+        project = Path(__file__).resolve().parents[1]
+        preference_store = PreferencesStore(
+            preferences_path or project / "settings.json",
+        )
+        preferences = preference_store.load()
+        width, height = settings.WINDOW_SIZE
+        native = window_type not in ("none", "offscreen")
+        samples = 4 if native else 0
+        load_prc_file_data(
+            "Obstacle Run configuration",
+            f"window-title {settings.WINDOW_TITLE}\n"
+            f"win-size {width} {height}\n"
+            f"sync-video {int(preferences.vsync)}\n"
+            f"framebuffer-multisample {int(native)}\n"
+            f"multisamples {samples}\n"
+            "audio-library-name null",
+        )
+        super().__init__(windowType=window_type)
+        self.disable_mouse()
+        self.set_background_color(*settings.SKY_COLOR)
+        self.lighting = SceneLight(self.render, self.win)
+        self.fog = self.lighting.fog
+        self.level = Level(self.render)
+        self.level.environment.exclude_from_shadows(SHADOW_MASK)
+        self.player = Player(self.render, self.level.start)
+        self.effects = Effects(self.render)
+        self.sky = Sky(self.render) if self.camera is not None else None
+        if self.sky is not None:
+            self.sky.root.hide(SHADOW_MASK)
+        self._dust_delay = self._portal_delay = self._victory_remaining = 0.0
+        self.progress = RunProgress()
+        self.store = RecordStore(record_path or project / "records.json")
+        self.records = self.store.load()
+        self.result: FinishResult | None = None
+        camera_node = self.camera or self.render.attach_new_node("camera-rig")
+        finish_y = self.level.finish.platform.origin[1]
+        self.camera_rig = CameraRig(
+            camera_node, self.player.position, finish_y,
+        )
+        self.hud = None
+        self.menus = None
+        if self.camera is not None:
+            self.camLens.set_fov(settings.CAMERA_FOV)
+            font = load_ui_font()
+            self.hud = HUD(
+                self.a2dTopLeft, self.a2dTopCenter, self.a2dTopRight,
+                self.a2dBottomCenter, font, len(self.level.checkpoints),
+                len(self.level.coins),
+            )
+            self.menus = Menus(self.aspect2d, self.render2d, font)
+            aspect = self.get_aspect_ratio()
+            self.hud.resize(aspect)
+            self.menus.resize(aspect)
+
+        self.pressed_keys: set[str] = set()
+        self.jump_requested = False
+        self._dragging = False
+        self._pointer: tuple[int, int] | None = None
+        self.clock = ClockObject.get_global_clock()
+        display = Display(
+            self.win, self.pipe, self.camLens, self.render, self.fog,
+            self.clock,
+            (self.lighting, self.level.environment, self.effects),
+        )
+        self.app = Screens(self, display, preference_store, preferences,
+                           self.menus)
+        self.camera_rig.update_menu(0.0)
+        self.app.start()
+        self._bind_controls()
+        self.task_mgr.add(self._update, "obstacle-run-update")
+
+    def _bind_controls(self) -> None:
+        for key in settings.MOVEMENT_KEYS:
+            self.accept(key, self._press_movement_key, [key])
+            self.accept(f"{key}-up", self.pressed_keys.discard, [key])
+        self.accept("space", self._request_jump)
+        self.accept("r", self.app.request_restart)
+        self.accept("escape", self.app.escape)
+        self.accept("c", self._cycle_camera)
+        self.accept("mouse3", self._begin_drag)
+        self.accept("mouse3-up", self._end_drag)
+        self.accept("wheel_up", self._zoom_camera, [1])
+        self.accept("wheel_down", self._zoom_camera, [-1])
+
+    @property
+    def _can_move(self) -> bool:
+        return (self.app.current is Screen.PLAYING
+                and self.camera_rig.mode is not CameraMode.OVERVIEW)
+
+    def _press_movement_key(self, key: str) -> None:
+        if self._can_move:
+            self.progress.started = True
+            self.pressed_keys.add(key)
+
+    def _request_jump(self) -> None:
+        if self._can_move:
+            self.progress.started = True
+            self.jump_requested = True
+
+    def clear_input(self) -> None:
+        self.pressed_keys.clear()
+        self.jump_requested = False
+        self._end_drag()
+
+    def reset_run(self) -> None:
+        self.progress = RunProgress()
+        self.result = None
+        self.clear_input()
+        self.level.reset()
+        self.effects.clear()
+        self._dust_delay = self._portal_delay = self._victory_remaining = 0.0
+        self._respawn()
+        self.camera_rig.reset(self.player.position)
+        self._refresh_hud(0.0)
+
+    def _respawn(self) -> None:
+        last = self.progress.last_checkpoint
+        if last is None:
+            self.player.respawn(settings.SPAWN_POSITION, self.level.start)
+        else:
+            checkpoint = self.level.checkpoints[last]
+            self.player.respawn(checkpoint.spawn, checkpoint.platform)
+        self.camera_rig.snap_to(self.player.position)
+
+    def _cycle_camera(self) -> None:
+        if self.app.current is not Screen.PLAYING:
+            return
+        self.camera_rig.cycle()
+        self._end_drag()
+        if self.camera_rig.mode is CameraMode.OVERVIEW:
+            self.pressed_keys.clear()
+            self.jump_requested = False
+
+    def _begin_drag(self) -> None:
+        self._dragging = (self.app.current is Screen.PLAYING
+                          and self.camera_rig.mode is CameraMode.ORBIT)
+        self._pointer = None
+
+    def _zoom_camera(self, steps: int) -> None:
+        if self.app.current is Screen.PLAYING:
+            self.camera_rig.zoom(steps)
+
+    def _end_drag(self) -> None:
+        self._dragging = False
+        self._pointer = None
+
+    def _sample_pointer(self) -> None:
+        if not self._dragging or not isinstance(self.win, GraphicsWindow):
+            return
+        pointer = self.win.get_pointer(0)
+        if not pointer.get_in_window():
+            self._pointer = None
+            return
+        x, y = pointer.get_x(), pointer.get_y()
+        if self._pointer is not None:
+            self.camera_rig.drag(x - self._pointer[0], y - self._pointer[1])
+        self._pointer = x, y
+
+    def windowEvent(self, window: GraphicsWindow) -> None:
+        # Штатный обработчик Panda3D следит за закрытием и размером окна.
+        super().windowEvent(window)
+        if window != self.win or not window.get_properties().get_open():
+            return
+        if not window.get_properties().get_foreground():
+            self.clear_input()
+        if self.hud is not None:
+            aspect = self.get_aspect_ratio()
+            self.hud.resize(aspect)
+            self.menus.resize(aspect)
+
+    def finalizeExit(self) -> None:
+        self.task_mgr.stop()
+
+    def destroy(self) -> None:
+        self.task_mgr.remove("obstacle-run-update")
+        if self.lighting is not None:
+            self.lighting.close()
+            self.lighting = None
+        if self.menus is not None:
+            self.menus.destroy()
+            self.menus = None
+        super().destroy()
+
+    def _update(self, task: Task) -> int:
+        frame_time = self.clock.get_dt()
+        if frame_time > 0:
+            dt = min(frame_time, settings.MAX_FRAME_TIME)
+            self.app.tick(frame_time)
+            if self.app.current is Screen.PLAYING:
+                self._advance_play(dt, frame_time)
+            elif self.app.current is Screen.CELEBRATION:
+                self._advance_victory(dt)
+            elif self.app.shows_demo:
+                self.camera_rig.update_menu(dt)
+                self._render_art(dt, demo=True)
+            elif self.app.current is Screen.VICTORY:
+                self._victory_remaining = 0.0
+                if self.effects.particles:
+                    self.effects.clear()
+        return task.cont
+
+    def _advance_play(self, dt: float, frame_time: float) -> None:
+        self._sample_pointer()
+        active = self._can_move
+        if active:
+            self.level.animate_coins(dt)
+            if self.progress.started:
+                self._simulate(dt, frame_time)
+            self._animate_player(dt)
+            self.level.animate_details(dt)
+        self.camera_rig.update(self.player.position, dt)
+        self._render_art(dt if active else 0.0)
+        self._refresh_hud(dt if active else 0.0)
+
+    def _render_art(self, dt: float, *, demo: bool = False) -> None:
+        camera = self.camera_rig.node
+        if self.sky is not None:
+            eye = camera.get_pos()
+            self.sky.center(eye)
+            self.level.environment.update(dt, eye)
+            focus = Point3(0, 14, 1) if demo else self.player.position
+            self.lighting.update(focus + Vec3(0, 2.8, 0), self.player.position,
+                                 self.level.platforms)
+        self.effects.update(dt, camera, draw=self.sky is not None)
+
+    def _animate_player(self, dt: float) -> None:
+        distance, landed = self.player.animate(dt)
+        origin = self.player.position + Vec3(0, 0, .04)
+        self._dust_delay -= dt
+        if landed and self.player.grounded:
+            self.effects.emit(Effect.LAND, origin)
+        elif (self.player.grounded and distance > .012
+              and self._dust_delay <= 0):
+            dust = Effect.BOOST if self.player.boost_remaining else Effect.DUST
+            self.effects.emit(dust, origin)
+            self._dust_delay = .098 if dust is Effect.BOOST else .125
+        finish = self.level.finish
+        x, y, z = finish.platform.origin
+        self._portal_delay -= dt
+        if abs(origin.y - y) < 14 and self._portal_delay <= 0:
+            self.effects.emit(Effect.PORTAL, Point3(x, y + finish.OFFSET, z))
+            self._portal_delay = .20
+
+    def _advance_victory(self, dt: float) -> None:
+        self._victory_remaining = max(0, self._victory_remaining - dt)
+        self.player.animate(dt, win=True)
+        self.camera_rig.update_victory(self.player.position, dt)
+        self._render_art(dt)
+        if self._victory_remaining <= 1e-8:
+            self._victory_remaining = 0.0
+            self.effects.clear()
+            self.app.victory()
+
+    def _simulate(self, dt: float, frame_time: float) -> None:
+        dx = dy = 0
+        for key in self.pressed_keys:
+            key_x, key_y = settings.MOVEMENT_KEYS[key]
+            dx += key_x
+            dy += key_y
+        jump = self.jump_requested
+        self.jump_requested = False
+
+        # Настилы, игрок и препятствия используют одни физические подшаги.
+        steps = ceil(dt / settings.MAX_PHYSICS_STEP)
+        step_time, timer_step = dt / steps, frame_time / steps
+        movement = self.camera_rig.movement(dx, dy)
+        for index in range(steps):
+            respawned = self._step(
+                step_time, timer_step, movement, jump and index == 0,
+            )
+            if respawned:
+                movement = 0, 0
+            if self.progress.finished:
+                break
+
+    def _refresh_hud(self, dt: float) -> None:
+        if self.hud is not None:
+            self.hud.update(
+                self.progress, self.camera_rig.mode,
+                self.player.boost_remaining, dt,
+            )
+
+    def _step(
+        self, dt: float, timer_step: float, movement: tuple[float, float],
+        jump: bool,
+    ) -> bool:
+        self.progress.elapsed += timer_step
+        self.progress.notice_remaining = max(
+            0.0, self.progress.notice_remaining - dt,
+        )
+        self.level.update(dt, self.player.bounds)
+        blocked = self.player.step(dt, movement, jump, self.level.platforms)
+        body = self.player.bounds
+        if blocked or self.level.hits_hazard(body):
+            self.progress.hits += 1
+            self._respawn()
+            self.effects.emit(Effect.RESPAWN, self.player.position)
+            return True
+        if body.minimum[2] < settings.FALL_LIMIT:
+            self.progress.falls += 1
+            self._respawn()
+            self.effects.emit(Effect.RESPAWN, self.player.position)
+            return True
+
+        support = self.player.support
+        if isinstance(support, FallingPlatform):
+            support.arm()
+        for index, checkpoint in enumerate(self.level.checkpoints):
+            if support is not checkpoint.platform:
+                continue
+            if self.progress.activate(index):
+                checkpoint.set_active(True)
+                self.effects.emit(Effect.CHECKPOINT, self.player.position)
+
+        x, y, _ = self.player.position
+        pad = self.level.pads.get(support)
+        if pad is not None and not pad.contains(x, y):
+            pad = None
+        if self.player.apply_pad(pad):
+            pad.flash()
+            spring = pad.kind is PadKind.SPRING
+            effect = Effect.SPRING if spring else Effect.BOOST
+            self.effects.emit(effect, self.player.position)
+        self.progress.coins += self.level.collect_coins(
+            body, lambda center: self.effects.emit(Effect.COIN, center),
+        )
+        if self.level.finish.reached(support, x, y):
+            self.progress.finished = True
+            self.pressed_keys.clear()
+            self.records, self.result = self.store.record(
+                self.progress, self.records,
+            )
+            self._victory_remaining = settings.VICTORY_ANIMATION_TIME
+            for side in (-1, 1):
+                origin = self.player.position + Vec3(side * .75, .48, 1.05)
+                self.effects.emit(Effect.WIN, origin)
+            self.app.celebrate()
+        return False

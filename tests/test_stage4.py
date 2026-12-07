@@ -1,0 +1,331 @@
+"""Проверки экранов, паузы и сохранения параметров через Panda3D."""
+
+import json
+import unittest
+from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock
+
+from panda3d.core import ClockObject, TextNode, load_prc_file_data
+from panda3d.core import unload_prc_file
+
+from main import ObstacleRun
+from src.camera import CameraMode
+from src.display import Display, QUALITY_RANGES
+from src.preferences import Preferences, PreferencesStore, Quality, VideoMode
+from src.results import Medal, Records
+from src.screens import Screen
+
+
+LEGACY_RECORD = {
+    "version": 1, "best_time": 75.57148836666697, "most_coins": 25,
+    "best_medal": "silver", "completions": 1,
+}
+
+
+class SettingsStorageTests(unittest.TestCase):
+    def test_roundtrip_missing_and_invalid_preferences(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            store = PreferencesStore(path)
+            defaults = Preferences()
+            self.assertEqual(store.load(), defaults)
+            path.write_bytes(b'{"resolution": [NaN]}')
+            self.assertEqual(store.load(), defaults)
+            self.assertEqual(path.read_bytes(), b'{"resolution": [NaN]}')
+            options = Preferences(VideoMode((1920, 1080), True), False, 120,
+                                  Quality.HIGH, 0.42, True, 1.2,
+                                  CameraMode.ISOMETRIC)
+            self.assertTrue(store.save(options))
+            self.assertEqual(PreferencesStore(path).load(), options)
+            self.assertEqual(list(path.parent.iterdir()), [path])
+            invalid = json.loads(path.read_text(encoding="utf-8"))
+            invalid["fps_limit"] = 9999
+            path.write_text(json.dumps(invalid), encoding="utf-8")
+            self.assertEqual(store.load(), defaults)
+
+
+class MenuTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temporary = TemporaryDirectory()
+        cls.addClassCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        cls.records_path = root / "records.json"
+        cls.options_path = root / "settings.json"
+        config = load_prc_file_data("menu-test", "load-display p3tinydisplay")
+        cls.addClassCleanup(unload_prc_file, config)
+        cls.game = ObstacleRun(
+            window_type="offscreen", record_path=cls.records_path,
+            preferences_path=cls.options_path,
+        )
+        cls.addClassCleanup(cls.game.destroy)
+        cls.game.task_mgr.remove("igLoop")
+        cls.game.clock.set_mode(ClockObject.M_non_real_time)
+        cls.game.clock.set_dt(1 / 60)
+
+    def setUp(self):
+        self.app = self.game.app
+        self.original_display = self.app.display
+        self.addCleanup(self.restore_display)
+        self.app.trial = None
+        self.app.preferences = Preferences()
+        self.app._apply_controls_and_rendering()
+        self.app._return_to_main()
+        self.options_path.unlink(missing_ok=True)
+        original = json.dumps(LEGACY_RECORD)
+        self.records_path.write_text(original, encoding="utf-8")
+        self.game.records = self.game.store.load()
+
+    def restore_display(self):
+        self.app.display = self.original_display
+
+    def click(self, title):
+        self.game.menus.buttons[title].commandFunc(None)
+
+    def key(self, key):
+        self.game.messenger.send(key)
+
+    def frames(self, count):
+        for _ in range(count):
+            self.game.task_mgr.step()
+
+    def active_tasks(self):
+        return tuple(self.game.task_mgr.getTasksNamed("obstacle-run-update"))
+
+    def test_main_menu_buttons_demo_and_repeatable_start(self):
+        app = self.app
+        self.assertIs(app.current, Screen.MAIN)
+        self.assertEqual(list(self.game.menus.buttons), [
+            "Играть", "Рекорды", "Настройки", "Управление", "Об игре", "Выход",
+        ])
+        tasks = self.active_tasks()
+        self.assertEqual(len(tasks), 1)
+        before = self.game.camera.get_pos()
+        self.key("w")
+        self.frames(18)
+        self.assertNotEqual(before, self.game.camera.get_pos())
+        self.assertEqual(self.game.progress.elapsed, 0)
+        self.assertTrue(self.game.hud.left.is_hidden())
+        for page, title in ((Screen.ABOUT, "Об игре"),
+                            (Screen.CONTROLS, "Управление")):
+            self.click(title)
+            self.assertIs(app.current, page)
+            self.click("Назад")
+            self.assertIs(app.current, Screen.MAIN)
+        self.click("Играть")
+        self.assertIs(app.current, Screen.PLAYING)
+        self.assertIsNone(self.game.menus.page)
+        self.assertFalse(self.game.hud.left.is_hidden())
+        self.key("w")
+        self.frames(8)
+        self.assertTrue(self.game.progress.started)
+        self.key("escape")
+        self.click("В главное меню")
+        self.assertIs(app.current, Screen.CONFIRM)
+        self.click("Отмена")
+        self.assertIs(app.current, Screen.PAUSE)
+        self.assertTrue(self.game.progress.started)
+        self.click("В главное меню")
+        self.click("В главное меню")
+        self.assertIs(app.current, Screen.MAIN)
+        for _ in range(3):
+            self.click("Играть")
+            self.assertEqual(self.game.progress.elapsed, 0.0)
+            self.key("escape")
+            self.click("В главное меню")
+        self.assertEqual(self.active_tasks(), tasks)
+
+    def test_pause_subpages_freeze_every_gameplay_clock_and_input(self):
+        game = self.game
+        self.click("Играть")
+        self.key("w")
+        self.frames(3)
+        self.key("w-up")
+        floor = game.level.platforms[10]
+        platform = game.level.dynamic_platforms[0]
+        beam = game.level.beams[0]
+        pendulum = game.level.pendulums[0]
+        game.player.respawn(floor.origin, floor)
+        game.player.boost_remaining = 0.9
+        game.progress.activate(0)
+        game.progress.coins = 3
+        self.frames(6)
+        self.assertEqual(floor.state, "warning")
+
+        def gameplay():
+            return (game.progress.elapsed, game.progress.notice_remaining,
+                    game.progress.coins, game.player.position,
+                    game.player.vertical_speed, game.player.boost_remaining,
+                    floor.state, floor.elapsed, platform.offset,
+                    beam.angle, pendulum.elapsed, game.level.coin_time,
+                    game.camera_rig.mode)
+
+        before = gameplay()
+        self.key("escape")
+        self.assertIs(self.app.current, Screen.PAUSE)
+        self.frames(90)
+        self.click("Настройки")
+        self.key("w")
+        self.key("space")
+        self.key("c")
+        self.key("r")
+        self.frames(30)
+        self.assertIs(self.app.current, Screen.SETTINGS)
+        self.assertEqual(gameplay(), before)
+        self.key("escape")
+        self.assertIs(self.app.current, Screen.PAUSE)
+        self.key("escape")
+        self.assertIs(self.app.current, Screen.PLAYING)
+        self.assertEqual(gameplay(), before)
+        self.frames(6)
+        self.assertGreater(game.progress.elapsed, before[0])
+        self.assertEqual(game.progress.coins, before[2])
+        self.assertGreater(floor.elapsed, before[7])
+        self.assertLess(game.player.boost_remaining, before[5])
+
+    def test_r_and_pause_restart_require_confirmation(self):
+        self.click("Играть")
+        self.key("w")
+        self.frames(2)
+        progress = self.game.progress
+        self.key("r")
+        self.assertIs(self.app.current, Screen.CONFIRM)
+        self.key("escape")
+        self.assertIs(self.game.progress, progress)
+        self.key("escape")
+        self.click("Начать заново")
+        self.assertIs(self.app.current, Screen.CONFIRM)
+        self.click("Начать заново")
+        self.assertIs(self.app.current, Screen.PLAYING)
+        self.assertEqual(self.game.progress.elapsed, 0)
+        self.assertFalse(self.game.progress.started)
+
+    def test_legacy_record_view_cancel_and_confirm_reset(self):
+        original = self.records_path.read_bytes()
+        self.click("Рекорды")
+        self.assertIs(self.game.records.best_medal, Medal.SILVER)
+        self.assertEqual(self.game.records.most_coins, 25)
+        self.assertIn("01:15.57", self.texts())
+        self.assertIn("Лучшая медаль · Серебро", self.texts())
+        self.click("Сбросить рекорды")
+        self.assertEqual(self.records_path.read_bytes(), original)
+        self.click("Отмена")
+        self.assertEqual(self.records_path.read_bytes(), original)
+        self.click("Сбросить рекорды")
+        self.click("Сбросить рекорды")
+        self.assertIs(self.app.current, Screen.RECORDS)
+        self.assertEqual(self.game.records, Records())
+        self.assertEqual(self.game.store.load(), Records())
+
+    def test_settings_apply_camera_quality_and_restore_defaults(self):
+        self.click("Настройки")
+        self.app.draft = replace(
+            self.app.draft, quality=Quality.HIGH, sensitivity=0.42,
+            invert_y=True, camera_distance=1.2, camera_mode=CameraMode.ORBIT,
+        )
+        self.assertFalse(self.options_path.exists())
+        self.click("Применить")
+        self.assertEqual(self.app.preferences, self.app.store.load())
+        self.assertEqual(self.game.camLens.get_far(),
+                         QUALITY_RANGES[Quality.HIGH][2])
+        self.click("Назад")
+        self.click("Играть")
+        rig = self.game.camera_rig
+        self.assertIs(rig.mode, CameraMode.ORBIT)
+        self.assertEqual(rig.distance, 1.2)
+        before = rig.elevation
+        rig.drag(0, 10)
+        self.assertAlmostEqual(rig.elevation, before - 4.2)
+        self.key("escape")
+        self.click("Настройки")
+        self.click("Сбросить настройки")
+        self.assertEqual(self.app.draft, Preferences())
+        self.assertIs(self.app.store.load().quality, Quality.HIGH)
+        self.click("Применить")
+        self.assertEqual(self.app.store.load(), Preferences())
+
+    def test_video_preview_rolls_back_until_explicitly_kept(self):
+        fake = Mock(spec=Display)
+        fake.native = True
+        fake.window = Mock()
+        original = VideoMode()
+        selected = VideoMode((800, 600))
+        fake.current_mode.return_value = original
+        fake.resolutions.return_value = (original.size, selected.size)
+        fake.rejected.return_value = False
+        self.app.display = fake
+        self.click("Настройки")
+        self.app.draft = replace(self.app.draft, video=selected)
+        self.click("Применить")
+        self.assertIs(self.app.current, Screen.VIDEO)
+        self.assertFalse(self.options_path.exists())
+        self.app.keep_video()
+        self.assertIs(self.app.current, Screen.VIDEO)
+        fake.current_mode.return_value = selected
+        self.app.tick(13.0)
+        self.assertIs(self.app.current, Screen.SETTINGS)
+        fake.request.assert_called_with(original)
+        self.assertFalse(self.options_path.exists())
+        fake.current_mode.return_value = original
+        self.app.draft = replace(self.app.draft, video=selected)
+        self.click("Применить")
+        fake.current_mode.return_value = selected
+        self.click("Сохранить")
+        self.assertEqual(self.app.store.load().video, selected)
+
+    def test_unavailable_saved_mode_preserves_camera_settings(self):
+        fake = Mock(spec=Display)
+        fake.native = True
+        fake.window = Mock()
+        original = VideoMode()
+        fake.current_mode.return_value = original
+        fake.resolutions.return_value = (original.size,)
+        desired = replace(Preferences(), video=VideoMode((7680, 4320), True),
+                          sensitivity=0.42)
+        self.app.display = fake
+        self.app.preferences = desired
+        self.app.start()
+        self.assertIs(self.app.current, Screen.MAIN)
+        self.assertIsNone(self.app.trial)
+        expected = replace(desired, video=original)
+        self.assertEqual(self.app.store.load(), expected)
+
+    def test_victory_medal_records_actions_and_resizing(self):
+        self.click("Играть")
+        gate = self.game.level.finish
+        x, y, z = gate.platform.origin
+        self.game.player.respawn((x, y + gate.OFFSET, z), gate.platform)
+        progress = self.game.progress
+        progress.started = True
+        progress.elapsed = 75.57
+        progress.coins = 25
+        progress.falls = 2
+        self.frames(2)
+        self.assertIs(self.app.current, Screen.CELEBRATION)
+        self.frames(75)
+        self.assertIs(self.app.current, Screen.VICTORY)
+        self.assertIs(self.game.result.medal, Medal.SILVER)
+        self.assertIn("Уровень пройден!", self.texts())
+        self.assertIn("Серебро", self.texts())
+        self.assertTrue(self.game.hud.left.is_hidden())
+        self.assertEqual(self.game.store.load().completions, 2)
+        self.game.menus.resize(0.70)
+        self.game.hud.resize(0.70)
+        self.assertLess(self.game.menus.root.get_sx(), 0.60)
+        self.assertLess(self.game.hud.bottom.get_sx(), 0.70)
+        self.click("Рекорды")
+        self.click("Назад")
+        self.assertIs(self.app.current, Screen.VICTORY)
+        self.assertEqual(self.game.store.load().completions, 2)
+        self.key("r")
+        self.assertIs(self.app.current, Screen.PLAYING)
+        self.assertEqual(self.game.progress.elapsed, 0)
+        self.game.menus.resize(16 / 9)
+        self.game.hud.resize(16 / 9)
+
+    def texts(self):
+        return {node.node().get_text() for node in
+                self.game.menus.page.find_all_matches("**/+TextNode")
+                if isinstance(node.node(), TextNode)}

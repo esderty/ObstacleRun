@@ -1,0 +1,84 @@
+"""Типы настроек и отдельный файл профиля игры."""
+
+import json
+from dataclasses import dataclass
+from enum import Enum
+from pathlib import Path
+
+from src import settings
+from src.camera import CameraMode
+from src.storage import write_json
+
+
+class Quality(Enum):
+    LOW = "Низкое"
+    MEDIUM = "Среднее"
+    HIGH = "Высокое"
+
+
+@dataclass(frozen=True)
+class VideoMode:
+    size: tuple[int, int] = settings.WINDOW_SIZE
+    fullscreen: bool = False
+
+
+@dataclass(frozen=True)
+class Preferences:
+    video: VideoMode = VideoMode()
+    vsync: bool = True
+    fps_limit: int = 0
+    quality: Quality = Quality.MEDIUM
+    sensitivity: float = settings.CAMERA_MOUSE_SENSITIVITY
+    invert_y: bool = False
+    camera_distance: float = 1.0
+    camera_mode: CameraMode = CameraMode.FOLLOW
+
+
+class PreferencesStore:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def load(self) -> Preferences:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict) or data.get("version") != 1:
+                return Preferences()
+            width, height = data["resolution"]
+            fullscreen, vsync, invert = (data[key] for key in (
+                "fullscreen", "vsync", "invert_y",
+            ))
+            fps, sensitivity, distance = (data[key] for key in (
+                "fps_limit", "sensitivity", "camera_distance",
+            ))
+            if (type(width) is not int or type(height) is not int
+                    or not 640 <= width <= 16384 or not 480 <= height <= 8640
+                    or any(type(flag) is not bool for flag in (
+                        fullscreen, vsync, invert,
+                    ))
+                    or type(fps) is not int or fps not in settings.FPS_LIMITS
+                    or type(sensitivity) not in (int, float)
+                    or sensitivity not in settings.MOUSE_SENSITIVITIES
+                    or type(distance) not in (int, float)
+                    or distance not in settings.CAMERA_DISTANCES):
+                return Preferences()
+            return Preferences(
+                VideoMode((width, height), fullscreen), vsync, fps,
+                Quality[data["quality"]], sensitivity, invert, distance,
+                CameraMode[data["camera_mode"]],
+            )
+        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            return Preferences()
+
+    def save(self, preferences: Preferences) -> bool:
+        return write_json(self.path, {
+            "version": 1,
+            "resolution": preferences.video.size,
+            "fullscreen": preferences.video.fullscreen,
+            "vsync": preferences.vsync,
+            "fps_limit": preferences.fps_limit,
+            "quality": preferences.quality.name,
+            "sensitivity": preferences.sensitivity,
+            "invert_y": preferences.invert_y,
+            "camera_distance": preferences.camera_distance,
+            "camera_mode": preferences.camera_mode.name,
+        })
