@@ -21,6 +21,8 @@ class CameraRig:
     ) -> None:
         self.node = node
         self.finish_y = finish_y
+        self.turning_route = False
+        self.route_heading = 0.0
         self.configure(CameraMode.FOLLOW, settings.CAMERA_MOUSE_SENSITIVITY,
                        False, 1.0)
         self.menu_time = 0.0
@@ -41,6 +43,11 @@ class CameraRig:
         self.elevation = settings.CAMERA_ORBIT_ELEVATION
         self._zoom = dict.fromkeys(CameraMode, 1.0)
         self.snap_to(position)
+
+    def set_route(self, finish_y, turning, heading=0.0):
+        self.finish_y = finish_y
+        self.turning_route = turning
+        self.route_heading = heading
 
     def cycle(self) -> None:
         modes = tuple(CameraMode)
@@ -78,7 +85,10 @@ class CameraRig:
         self._eye, self._focus = self._pose(position)
         self._place()
 
-    def update(self, position: Point3, dt: float) -> None:
+    def update(self, position: Point3, dt: float, heading=None) -> None:
+        if self.turning_route and heading is not None:
+            turn = (heading - self.route_heading + 180) % 360 - 180
+            self.route_heading += turn * (1.0 - exp(-dt * 3.2))
         eye, focus = self._pose(position)
         self._blend(eye, focus, dt)
 
@@ -103,9 +113,17 @@ class CameraRig:
     def _pose(self, position: Point3) -> tuple[Point3, Point3]:
         zoom = self._zoom[self.mode] * self.distance
         if self.mode is CameraMode.FOLLOW:
-            return (position + Vec3(*settings.CAMERA_OFFSET) * zoom,
-                    position + Vec3(*settings.CAMERA_FOCUS))
+            yaw = radians(self.route_heading) if self.turning_route else 0
+            c, s = cos(yaw), sin(yaw)
+            def rotate(offset):
+                x, y, z = offset
+                return Vec3(c * x - s * y, s * x + c * y, z)
+            return (position + rotate(settings.CAMERA_OFFSET) * zoom,
+                    position + rotate(settings.CAMERA_FOCUS))
         if self.mode is CameraMode.OVERVIEW:
+            if self.turning_route:
+                focus = position + Vec3(0, 0, .5)
+                return focus + Vec3(44, -49, 67), focus
             route_y = min(self.finish_y - 32, max(33, position.y + 20))
             focus = Point3(0, route_y, position.z + 0.5)
             return focus + Vec3(47, -38, 70), focus

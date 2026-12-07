@@ -1,7 +1,7 @@
 """Оценка прохождения и локальное сохранение личных рекордов."""
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import IntEnum
 from math import isfinite
 from pathlib import Path
@@ -21,9 +21,10 @@ class Medal(IntEnum):
         return ("Бронза", "Серебро", "Золото")[self - 1]
 
 
-def grade_run(progress: RunProgress) -> Medal:
+def grade_run(progress: RunProgress, targets=None) -> Medal:
+    targets = targets or settings.MEDAL_TARGETS
     for medal in (Medal.GOLD, Medal.SILVER):
-        time, coins, falls, hits = settings.MEDAL_TARGETS[medal.name.lower()]
+        time, coins, falls, hits = targets[medal.name.lower()]
         if (progress.elapsed <= time and progress.coins >= coins
                 and progress.falls <= falls and progress.hits <= hits):
             return medal
@@ -37,13 +38,45 @@ class Records:
     best_medal: Medal | None = None
     completions: int = 0
 
+    @classmethod
+    def from_json(cls, data) -> "Records":
+        best, coins = data["best_time"], data["most_coins"]
+        medal, completions = data["best_medal"], data["completions"]
+        if best is None and medal is None and coins == completions == 0:
+            return cls()
+        if (type(best) not in (int, float) or not isfinite(best) or best <= 0
+                or type(coins) is not int or coins < 0
+                or type(completions) is not int or completions < 1):
+            raise ValueError("Некорректный результат")
+        return cls(float(best), coins, Medal[medal.upper()], completions)
+
+    def to_json(self) -> dict:
+        return {
+            "best_time": self.best_time,
+            "most_coins": self.most_coins,
+            "best_medal": self.best_medal.name.lower() if self.best_medal else None,
+            "completions": self.completions,
+        }
+
 
 @dataclass(frozen=True)
 class FinishResult:
     medal: Medal
     best_time: float
     new_record: bool
-    saved: bool
+    saved: bool = False
+
+
+def evaluate_run(progress, previous, targets=None):
+    medal = grade_run(progress, targets)
+    best = previous.best_time
+    new_record = best is None or progress.elapsed < best
+    if new_record:
+        best = progress.elapsed
+    records = Records(best, max(previous.most_coins, progress.coins),
+                      max(previous.best_medal or Medal.BRONZE, medal),
+                      previous.completions + 1)
+    return records, FinishResult(medal, best, new_record)
 
 
 class RecordStore:
@@ -55,19 +88,7 @@ class RecordStore:
             data = json.loads(self.path.read_text(encoding="utf-8"))
             if not isinstance(data, dict) or data.get("version") != 1:
                 return Records()
-            best = data["best_time"]
-            coins = data["most_coins"]
-            completions = data["completions"]
-            stored_medal = data["best_medal"]
-            if (best is None and stored_medal is None
-                    and coins == completions == 0):
-                return Records()
-            medal = Medal[stored_medal.upper()]
-            if (type(best) not in (int, float) or not isfinite(best)
-                    or best <= 0 or type(coins) is not int or coins < 0
-                    or type(completions) is not int or completions < 1):
-                return Records()
-            return Records(float(best), coins, medal, completions)
+            return Records.from_json(data)
         except (OSError, ValueError, KeyError, TypeError, AttributeError,
                 OverflowError, RecursionError):
             return Records()
@@ -75,29 +96,11 @@ class RecordStore:
     def record(
         self, progress: RunProgress, previous: Records,
     ) -> tuple[Records, FinishResult]:
-        medal = grade_run(progress)
-        best_time = previous.best_time
-        new_record = best_time is None or progress.elapsed < best_time
-        if new_record:
-            best_time = progress.elapsed
-        records = Records(
-            best_time,
-            max(previous.most_coins, progress.coins),
-            max(previous.best_medal or Medal.BRONZE, medal),
-            previous.completions + 1,
-        )
-        saved = self._save(records)
-        return records, FinishResult(medal, best_time, new_record, saved)
+        records, result = evaluate_run(progress, previous)
+        return records, replace(result, saved=self._save(records))
 
     def _save(self, records: Records) -> bool:
-        medal = records.best_medal
-        return write_json(self.path, {
-            "version": 1,
-            "best_time": records.best_time,
-            "most_coins": records.most_coins,
-            "best_medal": medal.name.lower() if medal is not None else None,
-            "completions": records.completions,
-        })
+        return write_json(self.path, {"version": 1, **records.to_json()})
 
     def clear(self) -> bool:
         return self._save(Records())

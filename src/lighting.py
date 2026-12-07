@@ -21,9 +21,9 @@ class SceneLight:
     def __init__(self, render, window):
         self.render = render
         self.window = window
-        ambient = AmbientLight("blue-sky-fill")
-        ambient.set_color((.59, .63, .69, 1))
-        render.set_light(render.attach_new_node(ambient))
+        self.ambient = AmbientLight("blue-sky-fill")
+        self.ambient.set_color((.59, .63, .69, 1))
+        render.set_light(render.attach_new_node(self.ambient))
 
         self.sun = DirectionalLight("warm-sun")
         self.sun.set_color((.72, .62, .48, 1))
@@ -42,6 +42,11 @@ class SceneLight:
         self.shadow_size = 0
         self.coverage = 0.0
         self.anchor = Point3()
+
+    def set_style(self, style):
+        self.ambient.set_color(tuple(style.get("ambient_color", (.59, .63, .69, 1))))
+        self.sun.set_color(tuple(style.get("sun_color", (.72, .62, .48, 1))))
+        self.fog.set_color(*style.get("sky_color", settings.SKY_COLOR)[:3])
 
     def close(self):
         # Убираем камеру и её ссылку на сцену до закрытия видеобуфера окна.

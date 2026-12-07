@@ -15,7 +15,6 @@ from src import settings
 from src.character import Motion, Traveller
 from src.effects import Effect, Effects, PARTICLE_QUALITY
 from src.environment import island_foundation, route_palette
-from src.level import COURSE
 from src.platforms import DECK_DEPTH
 from src.preferences import Quality
 from src.screens import Screen
@@ -139,7 +138,7 @@ class ArtGameTests(unittest.TestCase):
     def test_all_47_decks_remain_at_their_physical_surface(self):
         platforms = self.game.level.platforms
         self.assertEqual(len(platforms), 47)
-        for platform, (x, y, w, length, z) in zip(platforms, COURSE):
+        for platform, (x, y, w, length, z) in zip(platforms, self.game.level.course.platforms):
             box = platform.home_bounds
             self.assertEqual(box.minimum, (x - w / 2, y - length / 2,
                                            z - DECK_DEPTH))
@@ -203,7 +202,7 @@ class ArtGameTests(unittest.TestCase):
         self.frames(2)
         self.assertIs(game.app.current, Screen.CELEBRATION)
         self.assertIsNone(game.menus.page)
-        self.assertEqual(game.store.load().completions, before + 1)
+        self.assertEqual(game.store.load().records[game.level_id].completions, before + 1)
         elapsed = game.progress.elapsed
         self.frames(13)
         self.assertEqual(game.progress.elapsed, elapsed)
@@ -212,4 +211,4 @@ class ArtGameTests(unittest.TestCase):
         self.frames(int(settings.VICTORY_ANIMATION_TIME * 60) + 2)
         self.assertIs(game.app.current, Screen.VICTORY)
         self.assertFalse(game.effects.particles)
-        self.assertEqual(game.store.load().completions, before + 1)
+        self.assertEqual(game.store.load().records[game.level_id].completions, before + 1)

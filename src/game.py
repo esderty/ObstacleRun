@@ -1,7 +1,7 @@
 """Сборка приложения Panda3D и игровой цикл."""
 
 from dataclasses import dataclass
-from math import ceil
+from math import atan2, ceil, degrees
 from pathlib import Path
 
 from direct.showbase.ShowBase import ShowBase
@@ -16,6 +16,7 @@ from panda3d.core import (
 
 from src import settings
 from src.audio import GameAudio
+from src.campaign import CampaignStore, Catalog
 from src.camera import CameraMode, CameraRig
 from src.display import Display
 from src.effects import Effect, Effects
@@ -46,6 +47,7 @@ class ObstacleRun(ShowBase):
         self, *, window_type: str | None = None,
         record_path: Path | None = None,
         previous_record_path: Path | None = None,
+        route08_path: Path | None = None,
         preferences_path: Path | None = None,
         audio_enabled: bool | None = None,
     ) -> None:
@@ -69,32 +71,41 @@ class ObstacleRun(ShowBase):
         )
         super().__init__(windowType=window_type)
         self.disable_mouse()
-        self.set_background_color(*settings.SKY_COLOR)
+        self.catalog = Catalog()
+        self.level_id = self.catalog.first
+        course = self.catalog.courses[self.level_id]
+        self.biome = self.catalog.biomes[course.biome]
+        self.set_background_color(*self.biome.style.get("sky_color", settings.SKY_COLOR))
         self.lighting = SceneLight(self.render, self.win)
+        self.lighting.set_style(self.biome.style)
         self.fog = self.lighting.fog
-        self.level = Level(self.render)
+        self.level = Level(self.render, course, self.biome)
         self.level.environment.exclude_from_shadows(SHADOW_MASK)
         self.player = Player(self.render, self.level.start)
+        self.player.respawn(self.level.spawn, self.level.start)
         self.audio = GameAudio(self, self.player.root, preferences.audio,
                                self._use_audio)
         self._register_audio_sources()
         self.effects = Effects(self.render)
-        self.sky = Sky(self.render) if self.camera is not None else None
+        self.sky = Sky(self.render, self.biome.style) if self.camera is not None else None
         if self.sky is not None:
             self.sky.root.hide(SHADOW_MASK)
         self._dust_delay = self._portal_delay = self._victory_remaining = 0.0
         self._fall_cued = False
+        self._at_gate = False
         self.death: Death | None = None
         self.progress = RunProgress()
         if record_path is None:
-            record_path = project / "records-route-08.json"
+            record_path = project / "campaign-save.json"
             previous_record_path = previous_record_path or project / "records.json"
-        self.store = RecordStore(record_path)
-        self.records = self.store.load()
+            route08_path = route08_path or project / "records-route-08.json"
+        self.store = CampaignStore(record_path, route08_path)
+        self.profile = self.store.load()
         self.previous_records = (RecordStore(previous_record_path).load()
                                  if previous_record_path is not None
                                  else Records())
         self.result: FinishResult | None = None
+        self.new_level: str | None = None
         camera_node = self.camera or self.render.attach_new_node("camera-rig")
         finish_y = self.level.finish.platform.origin[1]
         self.camera_rig = CameraRig(
@@ -104,16 +115,10 @@ class ObstacleRun(ShowBase):
         self.menus = None
         if self.camera is not None:
             self.camLens.set_fov(settings.CAMERA_FOV)
-            font = load_ui_font()
-            self.hud = HUD(
-                self.a2dTopLeft, self.a2dTopCenter, self.a2dTopRight,
-                self.a2dBottomCenter, font, len(self.level.checkpoints),
-                len(self.level.coins),
-            )
-            self.menus = Menus(self.aspect2d, self.render2d, font, self.audio.ui)
-            aspect = self.get_aspect_ratio()
-            self.hud.resize(aspect)
-            self.menus.resize(aspect)
+            self._font = load_ui_font()
+            self._build_hud()
+            self.menus = Menus(self.aspect2d, self.render2d, self._font, self.audio.ui)
+            self.menus.resize(self.get_aspect_ratio())
 
         self.pressed_keys: set[str] = set()
         self.jump_requested = False
@@ -131,6 +136,53 @@ class ObstacleRun(ShowBase):
         self.app.start()
         self._bind_controls()
         self.task_mgr.add(self._update, "obstacle-run-update")
+
+    @property
+    def records(self) -> Records:
+        return self.profile.records.get(self.level_id, Records())
+
+    def clear_records(self, level_id: str) -> bool:
+        old = self.profile.records.pop(level_id, None)
+        if self.store.save(self.profile):
+            return True
+        if old is not None:
+            self.profile.records[level_id] = old
+        return False
+
+    def _build_hud(self) -> None:
+        if self.hud is not None:
+            self.hud.destroy()
+        self.hud = HUD(
+            self.a2dTopLeft, self.a2dTopCenter, self.a2dTopRight,
+            self.a2dBottomCenter, self._font, len(self.level.checkpoints),
+            len(self.level.coins), len(self.level.goals),
+        )
+        self.hud.resize(self.get_aspect_ratio())
+
+    def load_level(self, level_id: str) -> None:
+        if level_id == self.level_id:
+            return
+        course = self.catalog.courses[level_id]
+        biome = self.catalog.biomes[course.biome]
+        level = Level(self.render, course, biome)
+        level.environment.exclude_from_shadows(SHADOW_MASK)
+        self.audio.clear_emitters()
+        self.effects.clear()
+        self.level.close()
+        self.level, self.level_id = level, level_id
+        if self.biome != biome:
+            self.biome = biome
+            self.lighting.set_style(biome.style)
+            self.set_background_color(*biome.style.get("sky_color", settings.SKY_COLOR))
+            if self.sky is not None:
+                self.sky.root.remove_node()
+                self.sky = Sky(self.render, biome.style)
+                self.sky.root.hide(SHADOW_MASK)
+        self.app.display.visual_layers = (self.lighting, level.environment, self.effects)
+        self.app.display.apply_quality(self.app.preferences.quality)
+        self._register_audio_sources()
+        if self.hud is not None:
+            self._build_hud()
 
     def createBaseAudioManagers(self) -> None:
         # ShowBase вызывает этот метод при запуске. Фоновые тесты идут без звука.
@@ -152,8 +204,8 @@ class ObstacleRun(ShowBase):
             self.audio.add_emitter("beam_loop", beam.pivot)
         for pendulum in level.pendulums:
             self.audio.add_emitter("pendulum_loop", pendulum.weight)
-        gate = level.finish.platform.root.attach_new_node("arch-audio")
-        gate.set_pos(0, level.finish.OFFSET, 1.15)
+        gate = level.finish.root.attach_new_node("arch-audio")
+        gate.set_z(1.15)
         self.audio.add_emitter("portal_loop", gate)
 
     def _bind_controls(self) -> None:
@@ -195,19 +247,32 @@ class ObstacleRun(ShowBase):
         self.death = None
         self.progress = RunProgress()
         self.result = None
+        self.new_level = None
         self.clear_input()
         self.level.reset()
         self.effects.clear()
         self._dust_delay = self._portal_delay = self._victory_remaining = 0.0
         self._respawn()
+        course = self.level.course
+        heading = 0.0
+        for start, target in course.links:
+            if start == course.spawn["platform"]:
+                sx, sy, _ = self.level.start.origin
+                tx, ty, _ = self.level.platforms[target].origin
+                heading = degrees(atan2(sx - tx, ty - sy))
+                break
+        self.player.heading = heading
+        self.camera_rig.set_route(self.level.finish.platform.origin[1],
+                                  course.layout != "linear", heading)
         self.camera_rig.reset(self.player.position)
         self._refresh_hud(0.0)
 
     def _respawn(self) -> None:
         self._fall_cued = False
+        self._at_gate = False
         last = self.progress.last_checkpoint
         if last is None:
-            self.player.respawn(settings.SPAWN_POSITION, self.level.start)
+            self.player.respawn(self.level.spawn, self.level.start)
         else:
             checkpoint = self.level.checkpoints[last]
             self.player.respawn(checkpoint.spawn, checkpoint.platform)
@@ -267,6 +332,10 @@ class ObstacleRun(ShowBase):
         self.task_mgr.remove("obstacle-run-update")
         if hasattr(self, "audio"):
             self.audio.close()
+        if self.hud is not None:
+            self.hud.destroy()
+            self.hud = None
+        self.level.close()
         if self.lighting is not None:
             self.lighting.close()
             self.lighting = None
@@ -306,7 +375,8 @@ class ObstacleRun(ShowBase):
             if self.death is None:
                 self._animate_player(dt)
             self.level.animate_details(dt)
-        self.camera_rig.update(self.player.position, dt)
+        heading = self.player.heading if self.death is None else None
+        self.camera_rig.update(self.player.position, dt, heading)
         self._render_art(dt if active else 0.0)
         self._refresh_hud(dt if active else 0.0)
 
@@ -336,10 +406,10 @@ class ObstacleRun(ShowBase):
             self.effects.emit(dust, origin)
             self._dust_delay = .098 if dust is Effect.BOOST else .125
         finish = self.level.finish
-        x, y, z = finish.platform.origin
+        gate = finish.root.get_pos(self.render)
         self._portal_delay -= dt
-        if abs(origin.y - y) < 14 and self._portal_delay <= 0:
-            self.effects.emit(Effect.PORTAL, Point3(x, y + finish.OFFSET, z))
+        if finish.unlocked and (origin - gate).length_squared() < 196 and self._portal_delay <= 0:
+            self.effects.emit(Effect.PORTAL, gate)
             self._portal_delay = .20
 
     def _advance_victory(self, dt: float) -> None:
@@ -439,18 +509,60 @@ class ObstacleRun(ShowBase):
         self.progress.coins += self.level.collect_coins(
             body, self._play_coin,
         )
-        if self.level.finish.reached(support, x, y):
+        if self._course_objectives(support, x, y):
+            return True
+        finish = self.level.finish
+        reached = finish.reached(support, x, y)
+        if reached and not finish.unlocked and not self._at_gate:
+            found = len(self.progress.objectives & self.level.required)
+            total = len(self.level.required)
+            self.progress.notify(f"Финиш закрыт · Маяки: {found}/{total}")
+        self._at_gate = reached
+        if reached and finish.unlocked:
             self.progress.finished = True
             self.pressed_keys.clear()
-            self.records, self.result = self.store.record(
-                self.progress, self.records,
-            )
+            after = self.catalog.next(self.level_id)
+            open_before = after and self.catalog.available(after, self.profile.completed)
+            self.result = self.store.record(self.profile, self.level.course, self.progress)
+            if after and not open_before and self.catalog.available(after, self.profile.completed):
+                self.new_level = after
             self._victory_remaining = settings.VICTORY_ANIMATION_TIME
             for side in (-1, 1):
                 origin = self.player.position + Vec3(side * .75, .48, 1.05)
                 self.effects.emit(Effect.WIN, origin)
             self.app.celebrate()
             self.audio.victory(self.result.new_record)
+        return False
+
+    def _course_objectives(self, support, x, y) -> bool:
+        if not self.level.goals:
+            return False
+        activated = self.progress.objectives
+        for beacon in self.level.goals:
+            if beacon.id not in activated and beacon.reached(support, x, y):
+                activated.add(beacon.id)
+                beacon.set_active(True)
+                self.progress.notify(f"{beacon.name} активирован")
+                self.effects.emit(Effect.CHECKPOINT, self.player.position)
+                self.audio.play("checkpoint")
+                for portal in self.level.returns:
+                    if portal.goal == beacon.id:
+                        portal.show(True)
+                self.level.finish.set_unlocked(self.level.required <= activated)
+        for portal in self.level.returns:
+            if portal.goal in activated and portal.reached(support, x, y):
+                self.player.respawn(portal.spawn, portal.destination)
+                for index, checkpoint in enumerate(self.level.checkpoints):
+                    if portal.destination is checkpoint.platform:
+                        self.progress.activate(index)
+                        self.progress.last_checkpoint = index
+                        break
+                self.clear_input()
+                self.camera_rig.snap_to(self.player.position)
+                self.effects.emit(Effect.RESPAWN, self.player.position)
+                self.audio.play("respawn")
+                self.progress.notify("Возвращение на центральный остров")
+                return True
         return False
 
     def _begin_death(self, *, falling: bool) -> None:

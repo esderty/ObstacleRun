@@ -193,7 +193,7 @@ def _tree(parent, x, y, height, palette, rng):
 
 
 class Environment:
-    def __init__(self, parent, platforms):
+    def __init__(self, parent, platforms, style, layout):
         self.root = parent.attach_new_node("floating-world")
         self.groups = []
         self.clouds = []
@@ -203,7 +203,10 @@ class Environment:
         self._scenery_dirty = True
         self.time = 0.0
         self.quality = Quality.MEDIUM
-        rng = Random(settings.SCENERY_SEED)
+        rng = Random(style.get("scenery_seed", settings.SCENERY_SEED))
+        if layout != "linear":
+            self._outside_route(rng)
+            return
         islands = [(-12, 9.5, -4.7, 7.0), (12, 19, -5.3, 5.2),
                    (-26, 34, -9.5, 15.0), (22, 51, -5.2, 9.0)]
         for index, y in enumerate(range(28, 293, 13)):
@@ -223,6 +226,23 @@ class Environment:
             if index % 3 == 0:
                 self._cloud((-side * rng.uniform(28, 55), y + 26, -15),
                             rng.uniform(16, 25), rng, False)
+
+    def _outside_route(self, rng):
+        used = []
+        for index, platform in enumerate(self.platforms[::3]):
+            x, y, z = platform.origin
+            angle = rng.uniform(0, tau)
+            offset = rng.uniform(12, 21)
+            center = x + offset * cos(angle), y + offset * sin(angle)
+            if any((cx - center[0]) ** 2 + (cy - center[1]) ** 2 < 130
+                   for cx, cy in used):
+                continue
+            used.append(center)
+            self._island(index, (*center, z - rng.uniform(8, 14)),
+                         rng.uniform(5, 11), rng)
+            if index % 2 == 0:
+                self._cloud((x - offset * cos(angle), y - offset * sin(angle),
+                             z - 11), rng.uniform(9, 17), rng, True)
 
     def _island(self, index, position, width, rng):
         node = self.root.attach_new_node("wild-island")
@@ -341,7 +361,8 @@ def _visible(node, visible):
 
 
 class Sky:
-    def __init__(self, parent):
+    def __init__(self, parent, style=None):
+        style = style or {}
         count, rings = 64, 24
         radius = 72.0
         fmt = GeomVertexFormat.get_v3c4()
@@ -356,7 +377,7 @@ class Sky:
                 ray = Vec3(cos(latitude) * cos(angle),
                            cos(latitude) * sin(angle), sin(latitude))
                 vertices.add_data3(ray * radius)
-                colors.add_data4(*self._color(ray), 1.0)
+                colors.add_data4(*self._color(ray, style), 1.0)
         triangles = GeomTriangles(Geom.UH_static)
         for ring in range(rings):
             for i in range(count):
@@ -378,9 +399,10 @@ class Sky:
         self.root.set_shader_off()
 
     @staticmethod
-    def _color(ray):
-        horizon = (.74, .88, .91)
-        zenith = (.26, .58, .81) if ray.z > 0 else (.55, .74, .88)
+    def _color(ray, style):
+        horizon = style.get("horizon_color", (.74, .88, .91))
+        zenith = (style.get("zenith_color", (.26, .58, .81)) if ray.z > 0
+                  else style.get("below_sky_color", (.55, .74, .88)))
         weight = min(1.0, abs(ray.z) * 1.38) ** .68
         sky = tuple(a + (b - a) * weight for a, b in zip(horizon, zenith))
         facing = max(0.0, ray.dot(SUN_VECTOR))

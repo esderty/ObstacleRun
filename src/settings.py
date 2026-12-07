@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 WINDOW_TITLE = "Obstacle Run"
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 ASSET_DIRECTORY = (
     Path(sys.executable).parent if getattr(sys, "frozen", False)
     else Path(__file__).resolve().parents[1]
@@ -38,15 +38,6 @@ FALL_LIMIT = -9.0
 MAX_FRAME_TIME = 0.10
 MAX_PHYSICS_STEP = 1.0 / 120.0
 
-# Ось (0 — X, 1 — Y, 2 — Z), амплитуда и период в секундах.
-# Для переправ добавлены доля остановки у причала и направление первого хода.
-PLATFORM_MOTIONS = {
-    6: (1, 5.0, 5.4, .11, -1), 8: (2, 2.15, 5.0, .12, -1),
-    13: (1, 0.65, 4.0),
-    17: (0, 0.72, 4.0), 26: (2, 0.62, 4.1),
-    29: (1, 3.30, 5.6, .12, 1), 30: (1, 2.80, 5.6, .12, -1),
-    40: (2, 0.54, 3.8), 42: (0, 0.84, 3.7),
-}
 FALL_WARNING = 1.25
 FALL_ACCELERATION = 11.0
 FALL_DISTANCE = 5.4

@@ -9,11 +9,12 @@ from panda3d.core import WindowProperties
 from src.display import Display, VideoTrial
 from src.preferences import AudioPreferences, Preferences, PreferencesStore
 from src.preferences import VideoMode
-from src.results import Records
 
 
 class Screen(Enum):
     MAIN = auto()
+    BIOMES = auto()
+    LEVELS = auto()
     PLAYING = auto()
     PAUSE = auto()
     SETTINGS = auto()
@@ -52,6 +53,8 @@ class Screens:
         self.confirmation: Confirmation | None = None
         self.trial: VideoTrial | None = None
         self.message = ""
+        self.selected_biome = game.level.course.biome
+        self.records_level = game.level_id
         self._apply_controls_and_rendering()
 
     @property
@@ -111,6 +114,8 @@ class Screens:
 
     def open(self, screen: Screen) -> None:
         self.message = ""
+        if screen is Screen.RECORDS:
+            self.records_level = self.game.level_id
         if screen is Screen.SETTINGS:
             current = self.display.current_mode()
             w, h = current.size
@@ -143,9 +148,33 @@ class Screens:
         else:
             self.back()
 
-    def play(self) -> None:
+    def choose_biome(self, key: str) -> None:
+        biome = self.game.catalog.biomes[key]
+        if biome.levels and self.game.catalog.available(
+            biome.levels[0], self.game.profile.completed,
+        ):
+            self.selected_biome = key
+            self.open(Screen.LEVELS)
+
+    def play(self, level_id: str | None = None) -> None:
+        if level_id is not None:
+            if not self.game.catalog.available(level_id, self.game.profile.completed):
+                return
+            self.game.load_level(level_id)
         self.game.reset_run()
         self._switch(Screen.PLAYING)
+
+    def next_level(self) -> str | None:
+        key = self.game.catalog.next(self.game.level_id)
+        if key and self.game.catalog.available(key, self.game.profile.completed):
+            return key
+        return None
+
+    def level_select(self) -> None:
+        self.selected_biome = self.game.level.course.biome
+        self._return_to_main()
+        self.open(Screen.BIOMES)
+        self.open(Screen.LEVELS)
 
     def victory(self) -> None:
         self._switch(Screen.VICTORY)
@@ -185,23 +214,31 @@ class Screens:
             self._return_to_main()
 
     def _return_to_main(self) -> None:
+        self.game.load_level(self.game.catalog.first)
         self.game.reset_run()
         self.game.camera_rig.update_menu(0.0)
         self._switch(Screen.MAIN)
 
     def request_clear_records(self) -> None:
-        if self.current is Screen.RECORDS and self.game.records.completions:
-            message = "Результаты текущей редакции трассы обнулятся."
+        if (self.current is Screen.RECORDS
+                and self.game.profile.records.get(self.records_level)):
+            message = "Рекорды выбранного уровня обнулятся."
             self._confirm("Сбросить рекорды?", message,
                           "Сбросить рекорды", self._clear_records)
 
     def _clear_records(self) -> None:
         self.stack.pop()
-        if self.game.store.clear():
-            self.game.records = Records()
+        if self.game.clear_records(self.records_level):
             self.message = "Рекорды сброшены"
         else:
             self.message = "Файл рекордов недоступен"
+        self._show()
+
+    def change_records(self, direction: int) -> None:
+        levels = self.game.catalog.order
+        index = levels.index(self.records_level)
+        self.records_level = levels[(index + direction) % len(levels)]
+        self.message = ""
         self._show()
 
     def apply_settings(self) -> None:

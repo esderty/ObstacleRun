@@ -3,7 +3,7 @@ from setuptools import setup
 
 setup(
     name="ObstacleRun",
-    version="0.8.0",
+    version="0.9.0",
     description="3D obstacle course platformer",
     author="Artem Grudin",
     packages=[],
@@ -18,6 +18,7 @@ setup(
 
             "include_patterns": [
                 "assets/**",
+                "assets/campaign/*.json",
             ],
 
             "exclude_patterns": [
@@ -25,6 +26,8 @@ setup(
                 "**/*.pyc",
                 "records.json",
                 "records-route-08.json",
+                "campaign-save.json",
+                "campaign-save.json",
                 "settings.json",
             ],
 

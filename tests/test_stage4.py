@@ -12,6 +12,7 @@ from panda3d.core import unload_prc_file
 
 from main import ObstacleRun
 from src.camera import CameraMode
+from src.campaign import CampaignProgress
 from src.display import Display, QUALITY_RANGES
 from src.preferences import Preferences, PreferencesStore, Quality, VideoMode
 from src.progress import RunProgress
@@ -79,15 +80,23 @@ class MenuTests(unittest.TestCase):
         self.app._apply_controls_and_rendering()
         self.app._return_to_main()
         self.options_path.unlink(missing_ok=True)
-        original = json.dumps(LEGACY_RECORD)
-        self.records_path.write_text(original, encoding="utf-8")
-        self.game.records = self.game.store.load()
+        key = self.game.level_id
+        self.game.profile = CampaignProgress({key: Records.from_json(LEGACY_RECORD)},
+                                             {key})
+        self.assertTrue(self.game.store.save(self.game.profile))
 
     def restore_display(self):
         self.app.display = self.original_display
 
     def click(self, title):
         self.game.menus.buttons[title].commandFunc(None)
+
+    def start_game(self):
+        self.click("Играть")
+        self.assertIs(self.app.current, Screen.BIOMES)
+        self.click("Выбрать")
+        self.assertIs(self.app.current, Screen.LEVELS)
+        self.click("Играть 1-1")
 
     def key(self, key):
         self.game.messenger.send(key)
@@ -119,7 +128,7 @@ class MenuTests(unittest.TestCase):
             self.assertIs(app.current, page)
             self.click("Назад")
             self.assertIs(app.current, Screen.MAIN)
-        self.click("Играть")
+        self.start_game()
         self.assertIs(app.current, Screen.PLAYING)
         self.assertIsNone(self.game.menus.page)
         self.assertFalse(self.game.hud.left.is_hidden())
@@ -136,7 +145,7 @@ class MenuTests(unittest.TestCase):
         self.click("В главное меню")
         self.assertIs(app.current, Screen.MAIN)
         for _ in range(3):
-            self.click("Играть")
+            self.start_game()
             self.assertEqual(self.game.progress.elapsed, 0.0)
             self.key("escape")
             self.click("В главное меню")
@@ -145,9 +154,8 @@ class MenuTests(unittest.TestCase):
     def test_previous_route_records_survive_new_times_and_clear(self):
         game = self.game
         archived = self.archive_path.read_bytes()
-        game.records, result = game.store.record(
-            RunProgress(elapsed=70), game.records,
-        )
+        result = game.store.record(game.profile, game.level.course,
+                                   RunProgress(elapsed=70))
         self.assertTrue(result.new_record and result.saved)
         self.assertEqual(result.best_time, 70)
         self.click("Рекорды")
@@ -158,9 +166,31 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(game.records, Records())
         self.assertEqual(self.archive_path.read_bytes(), archived)
 
+    def test_campaign_menu_gates_and_advances(self):
+        game = self.game
+        game.profile = CampaignProgress()
+        self.start_game()
+        for expected, locked in (("islands-1", "islands-2"), ("islands-2", "islands-3")):
+            self.assertEqual(game.level_id, expected)
+            self.app.play(locked)
+            self.assertEqual(game.level_id, expected)
+            gate = game.level.finish
+            center = gate.root.get_pos(game.level.root)
+            game.player.respawn(center, gate.platform)
+            game.progress.started = True
+            self.frames(2)
+            self.assertEqual(game.new_level, locked)
+            self.frames(80)
+            self.assertIs(self.app.current, Screen.VICTORY)
+            self.click("Следующий уровень")
+            self.assertIs(self.app.current, Screen.PLAYING)
+            self.assertEqual(game.progress.elapsed, 0)
+        self.key("r")
+        self.assertEqual(game.level_id, "islands-3")
+
     def test_pause_subpages_freeze_every_gameplay_clock_and_input(self):
         game = self.game
-        self.click("Играть")
+        self.start_game()
         self.key("w")
         self.frames(3)
         self.key("w-up")
@@ -207,7 +237,7 @@ class MenuTests(unittest.TestCase):
         self.assertLess(game.player.boost_remaining, before[5])
 
     def test_r_and_pause_restart_require_confirmation(self):
-        self.click("Играть")
+        self.start_game()
         self.key("w")
         self.frames(2)
         progress = self.game.progress
@@ -238,7 +268,7 @@ class MenuTests(unittest.TestCase):
         self.click("Сбросить рекорды")
         self.assertIs(self.app.current, Screen.RECORDS)
         self.assertEqual(self.game.records, Records())
-        self.assertEqual(self.game.store.load(), Records())
+        self.assertEqual(self.game.store.load().records.get(self.game.level_id, Records()), Records())
 
     def test_settings_apply_camera_quality_and_restore_defaults(self):
         self.click("Настройки")
@@ -252,7 +282,7 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(self.game.camLens.get_far(),
                          QUALITY_RANGES[Quality.HIGH][2])
         self.click("Назад")
-        self.click("Играть")
+        self.start_game()
         rig = self.game.camera_rig
         self.assertIs(rig.mode, CameraMode.ORBIT)
         self.assertEqual(rig.distance, 1.2)
@@ -314,7 +344,7 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(self.app.store.load(), expected)
 
     def test_victory_medal_records_actions_and_resizing(self):
-        self.click("Играть")
+        self.start_game()
         gate = self.game.level.finish
         x, y, z = gate.platform.origin
         self.game.player.respawn((x, y + gate.OFFSET, z), gate.platform)
@@ -331,15 +361,15 @@ class MenuTests(unittest.TestCase):
         self.assertIn("Уровень пройден!", self.texts())
         self.assertIn("Серебро", self.texts())
         self.assertTrue(self.game.hud.left.is_hidden())
-        self.assertEqual(self.game.store.load().completions, 2)
+        self.assertEqual(self.game.store.load().records[self.game.level_id].completions, 2)
         self.game.menus.resize(0.70)
         self.game.hud.resize(0.70)
         self.assertLess(self.game.menus.root.get_sx(), 0.60)
         self.assertLess(self.game.hud.bottom.get_sx(), 0.70)
-        self.click("Рекорды")
-        self.click("Назад")
+        self.assertIn("Выбор уровня", self.game.menus.buttons)
+        self.assertIn("Следующий уровень", self.game.menus.buttons)
         self.assertIs(self.app.current, Screen.VICTORY)
-        self.assertEqual(self.game.store.load().completions, 2)
+        self.assertEqual(self.game.store.load().records[self.game.level_id].completions, 2)
         self.key("r")
         self.assertIs(self.app.current, Screen.PLAYING)
         self.assertEqual(self.game.progress.elapsed, 0)

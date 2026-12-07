@@ -255,6 +255,10 @@ class GameAudio:
         self._stride = 0
         self._nearby_delay = 0.0
 
+    def clear_emitters(self) -> None:
+        self._stop_ambience()
+        self.emitters.clear()
+
     def update(self, dt: float) -> None:
         if not self.available or self._closed:
             return

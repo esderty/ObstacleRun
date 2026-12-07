@@ -14,11 +14,12 @@ from src.progress import RunProgress
 class HUD:
     def __init__(
         self, top_left, top_center, top_right, bottom, font,
-        checkpoints, coins,
+        checkpoints, coins, objectives=0,
     ) -> None:
         self.widgets = Widgets(font)
         self.total_checkpoints = checkpoints
         self.total_coins = coins
+        self.total_objectives = objectives
         self.left = self._anchor(top_left, 0.045, -0.047)
         self.center = self._anchor(top_center, 0, -0.047)
         self.right = self._anchor(top_right, -0.045, -0.047)
@@ -52,9 +53,15 @@ class HUD:
 
         rectangle(self.center, (-0.38, 0.38, -0.131, 0))
         self.points = self._center(self.center, "", 0, -0.051, 0.040)
+        if objectives:
+            rectangle(self.center, (-.26, .26, -.208, -.139))
+            self.objectives = self._center(self.center, "", 0, -.184, .041,
+                                           color=GOLD)
+        spacing = min(.092, .70 / max(1, checkpoints))
+        gap = .008
         self.markers = tuple(
-            rectangle(self.center, (x, x + 0.075, -0.104, -0.084), LINE)
-            for x in ((index - checkpoints / 2) * 0.092 + 0.008
+            rectangle(self.center, (x, x + spacing - 2 * gap, -.104, -.084), LINE)
+            for x in ((index - checkpoints / 2) * spacing + gap
                       for index in range(checkpoints))
         )
         self.boost = self._anchor(self.left, 0, -0.34)
@@ -69,10 +76,9 @@ class HUD:
         self.camera_help = self._center(self.bottom, "", 0, -0.048, 0.036,
                                          color=TEAL)
         self.notice = self._anchor(self.bottom, 0, 0.137)
-        rectangle(self.notice, (-0.50, 0.50, -0.045, 0.045))
-        rectangle(self.notice, (-0.50, -0.49, -0.045, 0.045), TEAL)
-        self._center(self.notice, "Контрольная точка активирована",
-                     0, -0.013, 0.041, color=TEAL)
+        rectangle(self.notice, (-0.78, 0.78, -0.045, 0.045))
+        rectangle(self.notice, (-0.78, -0.77, -0.045, 0.045), TEAL)
+        self.notice_text = self._center(self.notice, "", 0, -.013, .041, color=TEAL)
 
     @staticmethod
     def _anchor(parent, x, z):
@@ -96,6 +102,10 @@ class HUD:
         for anchor in self.anchors:
             anchor.set_scale(scale)
 
+    def destroy(self) -> None:
+        for anchor in self.anchors:
+            anchor.remove_node()
+
     def update(
         self, progress: RunProgress, mode: CameraMode, boost: float, dt: float,
     ) -> None:
@@ -106,6 +116,9 @@ class HUD:
         self._set_text(self.coins, f"{progress.coins}/{self.total_coins}")
         self._set_text(self.falls, f"Падения  {progress.falls}")
         self._set_text(self.hits, f"Столкновения  {progress.hits}")
+        if self.total_objectives:
+            self._set_text(self.objectives,
+                           f"Маяки: {len(progress.objectives)}/{self.total_objectives}")
         if self._stats.get("points") != points:
             count = f"{len(points)}/{self.total_checkpoints}"
             self.points.setText(f"Контрольные точки  {count}")
@@ -121,6 +134,7 @@ class HUD:
         else:
             self.boost.hide()
         self._animate_pickup(progress.coins, dt)
+        self._set_text(self.notice_text, progress.notice)
         self._animate_notice(progress.notice_remaining)
 
     @staticmethod

@@ -11,7 +11,7 @@ from src.gui import (
     CARD, GOLD, INK, LINE, MEDAL_COLORS, MUTED, TEAL, WARNING, Widgets,
     format_time, medal_badge, rectangle, shade,
 )
-from src.results import Medal
+from src.results import Medal, Records
 from src.screens import Screen
 from src.settings_menu import build_settings
 
@@ -70,6 +70,7 @@ class Menus:
         self.page.set_transparency(True)
         pages = {
             Screen.MAIN: self._main, Screen.PAUSE: self._pause,
+            Screen.BIOMES: self._biomes, Screen.LEVELS: self._levels,
             Screen.SETTINGS: self._settings, Screen.RECORDS: self._records,
             Screen.CONTROLS: self._controls, Screen.ABOUT: self._about,
             Screen.VICTORY: self._victory, Screen.CONFIRM: self._confirm,
@@ -120,7 +121,7 @@ class Menus:
         self._label("Полоса препятствий над облаками", 0.0, 0.355, 0.048,
                     color=MUTED)
         actions = (
-            ("Играть", app.play),
+            ("Играть", lambda: app.open(Screen.BIOMES)),
             ("Рекорды", lambda: app.open(Screen.RECORDS)),
             ("Настройки", lambda: app.open(Screen.SETTINGS)),
             ("Управление", lambda: app.open(Screen.CONTROLS)),
@@ -136,6 +137,51 @@ class Menus:
         self._label(version, 0, -0.850, 0.045, color=MUTED)
         if app.message:
             self._label(app.message, 0, -0.737, 0.037, color=WARNING, wrap=32)
+
+    def _biomes(self, app):
+        self._panel("Выбор биома")
+        catalog = app.game.catalog
+        completed = app.game.profile.completed
+        for index, biome in enumerate(catalog.biomes.values()):
+            z = .44 - index * .208
+            rectangle(self.page, (-1.08, 1.08, z - .12, z + .064), CARD)
+            self._label(biome.name, -.99, z - .010, .055)
+            cleared = sum(key in completed for key in biome.levels)
+            if biome.levels and catalog.available(biome.levels[0], completed):
+                status = ("Биом завершён" if cleared == len(biome.levels)
+                          else f"Пройдено {cleared}/{len(biome.levels)}")
+                self._label(status,
+                            -.99, z - .075, .039, color=TEAL)
+                self._button("Выбрать", lambda key=biome.id: app.choose_biome(key),
+                             .48, z - .025, .49, style="primary", height=.093)
+            else:
+                status = "Закрыт" if biome.levels else "В разработке"
+                self._label(status, -.99, z - .075, .039, color=MUTED)
+        self._button("Назад", app.back, -1.08, -.68, .53)
+
+    def _levels(self, app):
+        game = app.game
+        biome = game.catalog.biomes[app.selected_biome]
+        self._panel(biome.name)
+        for index, key in enumerate(biome.levels):
+            course = game.catalog.courses[key]
+            record = game.profile.records.get(key, Records())
+            available = game.catalog.available(key, game.profile.completed)
+            z = .445 - index * .354
+            rectangle(self.page, (-1.08, 1.08, z - .214, z + .057), CARD)
+            self._label(f"{course.number}. {course.name}", -.99, z - .018, .055)
+            medal = record.best_medal.label if record.best_medal else "Без медали"
+            self._label(f"{medal}   ·   {format_time(record.best_time)}",
+                        -.99, z - .096, .046, color=GOLD if record.best_medal else MUTED)
+            self._label(f"Монеты {record.most_coins}/{len(course.coins)}",
+                        -.99, z - .165, .042, color=MUTED)
+            if available:
+                self._button(f"Играть {course.number}", lambda level=key: app.play(level),
+                             .52, z - .107, .45, style="primary", height=.094)
+                self._label("Доступен", .52, z - .185, .031, color=TEAL)
+            else:
+                self._label("Закрыт", .52, z - .123, .040, color=MUTED)
+        self._button("Назад", app.back, -1.08, -.68, .53)
 
     def _pause(self, app):
         self._panel("Пауза", half=0.69, high=0.69, low=-0.68)
@@ -164,10 +210,14 @@ class Menus:
 
     def _records(self, app):
         self._panel("Личные рекорды")
-        records = app.game.records
-        previous = app.game.previous_records
-        self._label("Трасса 0.8.0", -1.08, .50, .038, color=TEAL)
-        coins = len(app.game.level.coins)
+        game = app.game
+        course = game.catalog.courses[app.records_level]
+        records = game.profile.records.get(course.id, Records())
+        previous = game.previous_records
+        self._label(f"{course.number}. {course.name}", -1.08, .50, .042, color=TEAL)
+        self._button("‹", lambda: app.change_records(-1), .73, .517, .13, height=.069)
+        self._button("›", lambda: app.change_records(1), .94, .517, .13, height=.069)
+        coins = len(course.coins)
         metrics = (
             ("Лучшее время", format_time(records.best_time)),
             ("Максимум монет", f"{records.most_coins}/{coins}"),
@@ -191,7 +241,7 @@ class Menus:
             medal_badge(self.page, medal, x, -0.167, 0.145)
             self._label(medal.label, x, -0.344, 0.043,
                         color=MEDAL_COLORS[medal], align=TextNode.A_center)
-        if previous.completions:
+        if previous.completions and course.id == game.catalog.first:
             self._label("Предыдущая редакция трассы", -1.08, -.462, .039,
                         color=TEAL)
             archive = (f"{format_time(previous.best_time)}  ·  "
@@ -268,6 +318,8 @@ class Menus:
         self._panel("Уровень пройден!", high=0.76, low=-0.74)
         result = app.game.result
         progress = app.game.progress
+        course = app.game.level.course
+        self._label(f"{course.number}. {course.name}", -1.08, .493, .046, color=TEAL)
         rectangle(self.page, (-1.08, -0.35, -0.36, 0.454), CARD)
         medal_badge(self.page, result.medal, -0.715, 0.04, 0.30)
         self._label(result.medal.label, -0.715, -0.29, 0.066,
@@ -293,11 +345,24 @@ class Menus:
         if not result.saved:
             self._label("Файл рекордов недоступен", -0.24, -0.354, 0.041,
                         color=WARNING)
-        self._button("Играть снова", app.play, -1.08, -0.565, 0.68,
-                     style="primary")
-        self._button("Рекорды", lambda: app.open(Screen.RECORDS),
-                     -0.32, -0.565, 0.61)
-        self._button("В главное меню", app.to_main, 0.37, -0.565, 0.71)
+        next_level = app.next_level()
+        if app.game.new_level:
+            new = app.game.catalog.courses[app.game.new_level]
+            self._label(f"Открыт уровень {new.number} · {new.name}", -1.08,
+                        -.462, .042, color=TEAL)
+        elif course.id == app.game.biome.levels[-1]:
+            self._label(f"Биом «{app.game.biome.name}» завершён", -1.08,
+                        -.462, .042, color=TEAL)
+        x = -1.08
+        if next_level:
+            self._button("Следующий уровень", lambda: app.play(next_level),
+                         x, -.595, .56, style="primary", size=.035)
+            x += .60
+        for label, action in (("Играть снова", app.play),
+                              ("Выбор уровня", app.level_select),
+                              ("Главное меню", app.to_main)):
+            self._button(label, action, x, -.595, .49, size=.039)
+            x += .53
 
     def _confirm(self, app):
         dialog = app.confirmation

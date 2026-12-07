@@ -89,7 +89,7 @@ class StageTwoTests(unittest.TestCase):
 
     def test_moving_platforms_carry_and_detach(self):
         for fps in (30, 60, 144):
-            for index in settings.PLATFORM_MOTIONS:
+            for index in self.game.level.course.moving:
                 with self.subTest(fps=fps, platform=index):
                     self.fps = fps
                     self.game.clock.set_dt(1 / fps)

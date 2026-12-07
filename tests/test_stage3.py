@@ -284,7 +284,8 @@ class StageThreeTests(unittest.TestCase):
                 self.assertEqual(len(self.game.progress.checkpoints), 6)
                 total = len(self.game.level.coins)
                 self.assertLess(self.game.progress.coins, total)
-                self.assertEqual(self.game.records, self.game.store.load())
+                self.assertEqual(self.game.records,
+                                 self.game.store.load().records[self.game.level_id])
                 self.assertTrue(self.game.result.saved)
 
     def test_gold_route_with_optional_coins(self):
