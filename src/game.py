@@ -140,14 +140,15 @@ class ObstacleRun(ShowBase):
 
     @property
     def records(self) -> Records:
-        return self.profile.records.get(self.level_id, Records())
+        return self.profile.records.get(self.level.course.record_key, Records())
 
     def clear_records(self, level_id: str) -> bool:
-        old = self.profile.records.pop(level_id, None)
+        key = self.catalog.courses[level_id].record_key
+        old = self.profile.records.pop(key, None)
         if self.store.save(self.profile):
             return True
         if old is not None:
-            self.profile.records[level_id] = old
+            self.profile.records[key] = old
         return False
 
     def _build_hud(self) -> None:

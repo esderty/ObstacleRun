@@ -40,6 +40,13 @@ class Course:
     returns: tuple = ()
     keys: tuple = ()
     mechanisms: dict = field(default_factory=dict)
+    revision: int = 1
+    landmarks: dict = field(default_factory=dict)
+    tower: tuple = ()
+
+    @property
+    def record_key(self) -> str:
+        return self.id if self.revision == 1 else f"{self.id}@{self.revision}"
 
     @classmethod
     def read(cls, path: Path) -> "Course":
@@ -64,7 +71,8 @@ class Course:
         bridges = self.mechanisms.get("bridges", ())
         doors = self.mechanisms.get("doors", ())
         targets = {item["id"] for item in (*bridges, *doors)}
-        refs = [*self.moving, *self.falling, *self.pads, self.spawn["platform"],
+        refs = [*self.moving, *self.falling, *self.pads, *self.landmarks.values(),
+                self.spawn["platform"],
                 self.finish["platform"], *(row[0] for row in self.beams),
                 *(row[0] for row in self.pendulums), *(row[0] for row in self.coins),
                 *(row if isinstance(row, int) else row[0] for row in self.checkpoints),
@@ -76,7 +84,9 @@ class Course:
         goals = {row[0] for row in objectives}
         controlled = {target for plate in plates for target in plate["targets"]}
         bridge_indices = {item["platform"] for item in bridges}
-        if (any(type(i) is not int or not 0 <= i < len(self.platforms) for i in refs)
+        if (type(self.revision) is not int or self.revision < 1
+                or (self.tower and len(self.tower) != 3)
+                or any(type(i) is not int or not 0 <= i < len(self.platforms) for i in refs)
                 or any(len(row) != 5 or min(row[2:4]) <= 0 for row in self.platforms)
                 or len(goals) != len(objectives)
                 or not set(self.finish.get("requires", ())) <= goals
@@ -176,7 +186,8 @@ class CampaignStore:
             records = {key: Records.from_json(value)
                        for key, value in data["records"].items()}
             return CampaignProgress(records, set(completed) | {
-                key for key, record in records.items() if record.completions
+                key.partition("@")[0] for key, record in records.items()
+                if record.completions
             })
         except FileNotFoundError:
             return self._import_previous()
@@ -197,9 +208,9 @@ class CampaignStore:
         return profile
 
     def record(self, profile, course, run):
-        previous = profile.records.get(course.id, Records())
+        previous = profile.records.get(course.record_key, Records())
         records, result = evaluate_run(run, previous, course.medals)
-        profile.records[course.id] = records
+        profile.records[course.record_key] = records
         profile.completed.add(course.id)
         return replace(result, saved=self.save(profile))
 

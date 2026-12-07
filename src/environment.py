@@ -41,9 +41,9 @@ PALETTES = (
             (0.52, 0.47, 0.56, 1), (0.44, 0.67, 0.39, 1),
             (1.0, 0.71, 0.36, 1)),
 )
-RUINS_PALETTE = Palette((.31, .40, .31, 1), (.37, .33, .30, 1),
-                        (.41, .43, .43, 1), (.27, .45, .34, 1),
-                        (.75, .68, .47, 1))
+RUINS_PALETTE = Palette((.44, .52, .32, 1), (.34, .36, .34, 1),
+                        (.52, .53, .48, 1), (.44, .52, .32, 1),
+                        (.78, .72, .56, 1))
 
 
 def route_palette(index: int) -> Palette:
@@ -335,6 +335,8 @@ class Environment:
             Quality.HIGH: (165, 140, 52),
         }[quality]
         for platform in self.platforms:
+            if platform.vegetation is None:
+                continue
             near = abs(self.eye.y - platform.root.get_y())
             basic, extra = platform.vegetation
             _visible(basic, near < (14 if quality is Quality.LOW else 39))

@@ -15,7 +15,7 @@ from src.pads import ActionPad, PadKind
 from src.physics import Box
 from src.platforms import TRIM, FallingPlatform, MovingPlatform
 from src.platforms import Platform
-from src.ruins import decorate_ruins
+from src.ruins import build_tower, decorate_ruins
 
 
 class Level:
@@ -89,7 +89,9 @@ class Level:
         self.environment = Environment(self.root, self.platforms, biome.style,
                                        course.layout)
         if self.ruins:
-            decorate_ruins(self.platforms, self.bridges)
+            decorate_ruins(self.platforms, self.bridges, course.moving)
+        if course.tower:
+            build_tower(self.root, *course.tower)
 
     def close(self) -> None:
         if self.mechanisms is not None:

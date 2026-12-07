@@ -165,7 +165,7 @@ class Menus:
         self._panel(biome.name)
         for index, key in enumerate(biome.levels):
             course = game.catalog.courses[key]
-            record = game.profile.records.get(key, Records())
+            record = game.profile.records.get(course.record_key, Records())
             available = game.catalog.available(key, game.profile.completed)
             z = .445 - index * .354
             rectangle(self.page, (-1.08, 1.08, z - .214, z + .057), CARD)
@@ -212,8 +212,10 @@ class Menus:
         self._panel("Личные рекорды")
         game = app.game
         course = game.catalog.courses[app.records_level]
-        records = game.profile.records.get(course.id, Records())
-        previous = game.previous_records
+        records = game.profile.records.get(course.record_key, Records())
+        previous = (game.previous_records if course.id == game.catalog.first else
+                    game.profile.records.get(course.id, Records())
+                    if course.revision > 1 else Records())
         self._label(f"{course.number}. {course.name}", -1.08, .50, .042, color=TEAL)
         self._button("‹", lambda: app.change_records(-1), .73, .517, .13, height=.069)
         self._button("›", lambda: app.change_records(1), .94, .517, .13, height=.069)
@@ -241,11 +243,16 @@ class Menus:
             medal_badge(self.page, medal, x, -0.167, 0.145)
             self._label(medal.label, x, -0.344, 0.043,
                         color=MEDAL_COLORS[medal], align=TextNode.A_center)
-        if previous.completions and course.id == game.catalog.first:
-            self._label("Предыдущая редакция трассы", -1.08, -.462, .039,
+        if previous.completions:
+            title = ("Предыдущая редакция трассы · 0.9.1" if course.revision > 1
+                     else "Предыдущая редакция трассы")
+            self._label(title, -1.08, -.462, .039,
                         color=TEAL)
+            coin_count = str(previous.most_coins)
+            if course.revision == 1:
+                coin_count += f"/{coins}"
             archive = (f"{format_time(previous.best_time)}  ·  "
-                       f"Монеты {previous.most_coins}/{coins}  ·  "
+                       f"Монеты {coin_count}  ·  "
                        f"{previous.best_medal.label}  ·  "
                        f"Прохождений {previous.completions}")
             self._label(archive, -1.08, -.519, .040, color=MUTED)

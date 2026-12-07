@@ -58,9 +58,9 @@ class Platform:
             foundation.flatten_strong()
         else:
             foundation.wrt_reparent_to(foundation_batch)
-        self.vegetation = platform_details(
+        self.vegetation = (platform_details(
             self.root, size, palette, rng, rich=index < 7 or index >= 33,
-        )
+        ) if not stone_deck or min(size) >= 4 else None)
 
         self.home_bounds = Box(
             (-width / 2, -length / 2, -DECK_DEPTH),

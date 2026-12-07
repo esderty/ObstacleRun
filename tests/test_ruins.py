@@ -1,15 +1,20 @@
 """Испытания механизмов руин и прохождение с реальными событиями ввода."""
 
 import unittest
+from math import cos, hypot, radians, sin, tau
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from panda3d.core import ClockObject, NodePath
 
 from main import ObstacleRun
-from src.campaign import CampaignProgress
+from src import settings
+from src.campaign import CampaignProgress, CampaignStore, Catalog
 from src.mechanisms import Door, Launcher, Spikes
-from src.physics import Box
+from src.physics import PLAYER_BOUNDS, Box
+from src.platforms import MovingPlatform
+from src.progress import RunProgress
+from src.results import Medal, Records
 from test_campaign import RouteDriver
 
 
@@ -48,6 +53,162 @@ class MechanismTests(unittest.TestCase):
         self.assertFalse(launcher.hits(doorway))
         self.assertFalse(launcher.shots)
 
+    def test_revision_keeps_previous_results_and_unlocks(self):
+        with TemporaryDirectory() as work:
+            path = Path(work) / "campaign.json"
+            store = CampaignStore(path)
+            old = Records(48, 9, Medal.SILVER, 2)
+            store.save(CampaignProgress({"ruins-1": old, "islands-1": old}))
+            before = path.read_bytes()
+            profile = store.load()
+            self.assertEqual(path.read_bytes(), before)
+            catalog = Catalog()
+            self.assertTrue(catalog.available("ruins-2", profile.completed))
+            course = catalog.courses["ruins-1"]
+            self.assertNotIn(course.record_key, profile.records)
+            store.record(profile, course, RunProgress(elapsed=110, coins=19))
+            saved = store.load()
+            self.assertEqual(saved.records["ruins-1"], old)
+            self.assertEqual(saved.records["islands-1"], old)
+            self.assertEqual(saved.records[course.record_key].best_time, 110)
+            self.assertTrue(catalog.available("ruins-2", saved.completed))
+
+
+class RuinsDriver(RouteDriver):
+    def __init__(self, case):
+        super().__init__(case)
+        self.markers = self.level.course.landmarks
+        self.mechanisms = self.level.mechanisms
+        self.hazards.clear()
+
+    def deck(self, name):
+        return self.level.platforms[self.markers[name]]
+
+    def wait(self, condition, frames=510):
+        for _ in range(frames):
+            if condition():
+                return
+            self.frame()
+        self.case.fail(f"Не дождались состояния у {self.player.position}")
+
+    def hops(self, *names):
+        for name in names:
+            source = self.player.support
+            if isinstance(source, MovingPlatform) and source.motion_axis == 2:
+                self.wait(lambda: source.offset >= source.amplitude - .025)
+            self.hop(self.markers[name])
+
+    def spring(self, pad, finish, *, jump=False):
+        source, target = self.deck(pad), self.deck(finish)
+        aim = source.origin[:2]
+        if jump:
+            axis, sign = self.departure(self.player.support, source)
+            self.frame(self.controls(*aim), jump=True)
+        else:
+            axis = int(abs(target.origin[1] - source.origin[1]) >
+                       abs(target.origin[0] - source.origin[0]))
+            sign = 1 if target.origin[axis] > source.origin[axis] else -1
+        for _ in range(135):
+            if self.player.vertical_speed >= settings.SPRING_SPEED - .4:
+                break
+            self.frame(self.controls(*aim))
+        landing = self._landing(target, self.player.vertical_speed, axis, sign)
+        self.case.assertIsNotNone(landing, f"Трамплин {source.origin} → {target.origin}")
+        for _ in range(95):
+            if self.player.grounded:
+                break
+            self.frame(self.controls(*landing))
+        self.case.assertIs(self.player.support, target)
+
+    def travel(self, name, offset=0.0):
+        target = self.deck(name)
+        current = self.player.position
+        point = list(target.origin[:2])
+        axis = int(abs(point[1] - current.y) > abs(point[0] - current.x))
+        point[axis] += offset
+        lateral = [current.x, current.y]
+        lateral[1 - axis] = point[1 - axis]
+        self.walk(*lateral)
+        start = self.player.position[axis]
+        sign = 1 if point[axis] >= start else -1
+        distance = (point[axis] - start) * sign
+        row = point[1 - axis]
+        height = self.player.position.z
+        regions = self._regions(axis, row, height)
+        for low, high, kind, hazard in sorted(
+            regions, key=lambda zone: (zone[0 if sign > 0 else 1] - start) * sign,
+        ):
+            entry, exit = (low, high) if sign > 0 else (high, low)
+            t0, t1 = (entry - start) * sign, (exit - start) * sign
+            if t1 <= .03 or t0 >= distance - .03:
+                continue
+            address = point[:]
+            address[axis] = entry if t0 > 0 else start
+            self.walk(*address)
+            limit = exit if t1 < distance else point[axis]
+            length = (limit - address[axis]) * sign
+            duration = max(.08, length / settings.MOVE_SPEED) + .08
+            self.wait(lambda: self._clear(kind, hazard, duration, axis, sign))
+            address[axis] = limit
+            if kind == "beam":
+                self.frame(self.controls(*address), jump=True)
+            self.walk(*address)
+        self.walk(*point)
+        self.case.assertIs(self.player.support, target, f"Остановка {name}")
+
+    def _regions(self, axis, row, height):
+        def covers(box):
+            return (box.minimum[1-axis] - .12 <= row <= box.maximum[1-axis] + .12
+                    and box.maximum[2] > height and box.minimum[2] < height + 1.44)
+
+        for trap in self.mechanisms.spikes:
+            if covers(trap.box):
+                yield trap.box.minimum[axis] - .39, trap.box.maximum[axis] + .39, "spike", trap
+        for door in self.mechanisms.doors:
+            if covers(door.home):
+                yield door.home.minimum[axis] - .42, door.home.maximum[axis] + .42, "door", door
+        for shot in self.mechanisms.launchers:
+            reach = shot.origin[1-axis] + shot.direction[1-axis] * shot.range
+            if (abs(shot.direction[axis]) < .02 and
+                    min(reach, shot.origin[1-axis]) <= row <= max(reach, shot.origin[1-axis])
+                    and height < shot.origin.z < height + 1.44):
+                yield shot.origin[axis] - .67, shot.origin[axis] + .67, "shot", (shot, row)
+        for hazard in (*self.level.beams, *self.level.pendulums):
+            origin = hazard.platform.origin
+            if abs(origin[1-axis] - row) < .15 and abs(origin[2] - height) < .15:
+                beam = hazard in self.level.beams
+                radius = 2.49 if beam else .82
+                yield origin[axis] - radius, origin[axis] + radius, (
+                    "beam" if beam else "pendulum"), hazard
+
+    def _clear(self, kind, hazard, duration, axis, sign):
+        if kind == "spike":
+            phase = (self.mechanisms.clock + hazard.phase) % hazard.period
+            return phase + duration < hazard.safe
+        if kind == "door":
+            return hazard.lift > 1.8
+        if kind == "shot":
+            launcher, row = hazard
+            flight = abs(row - launcher.origin[1-axis]) / launcher.speed
+            arrival = launcher.cooldown + flight
+            if arrival < duration + .20:
+                return False
+            for shot in launcher.shots:
+                when = ((row - shot.position[1-axis]) *
+                        launcher.direction[1-axis] / launcher.speed)
+                if -.13 < when < duration + .18:
+                    return False
+            return True
+        if kind == "pendulum":
+            return all(abs(hazard.length * sin(radians(hazard.swing) *
+                       sin(tau * (hazard.elapsed + t) / hazard.period))) > .94
+                       for t in (0, duration / 2, duration))
+        # У балки нужен прыжок: на взлёте и приземлении перекладина должна
+        # быть поперёк настила. Середину дуги игрок проходит над балкой.
+        return all(abs((cos if axis == 0 else sin)(
+            radians(hazard.angle + hazard.speed * t))) < limit
+                   for t, limit in ((.05, .72), (.79, .78)))
+
 
 class RuinsRuns(unittest.TestCase):
     @classmethod
@@ -66,188 +227,284 @@ class RuinsRuns(unittest.TestCase):
         self.game.app._return_to_main()
         self.game.load_level(level)
         self.game.app.play()
-        return RouteDriver(self)
+        return RuinsDriver(self)
 
-    def wait(self, driver, predicate, frames=360):
-        for _ in range(frames):
-            if predicate():
-                return
-            driver.frame()
-        self.fail(f"Механизм не достиг нужного состояния у {driver.player.position}")
-
-    def cross_spikes(self, driver, index, approach, exit):
-        mechanisms = driver.level.mechanisms
-        spikes = mechanisms.spikes[index]
-        driver.walk(*approach)
-        self.wait(driver, lambda: ((mechanisms.clock + spikes.phase)
-                                  % spikes.period) < spikes.safe - .85)
-        driver.walk(*exit)
+    def _finish(self, driver):
+        driver.finish()
+        result = self.game.progress
+        self.assertEqual(self.game.result.medal, Medal.GOLD)
+        print(f"{driver.level.course.number}: {result.elapsed:.2f} s, "
+              f"{result.coins} coins, {len(result.checkpoints)} checkpoints")
 
     def test_broken_bridge_from_spawn_to_finish(self):
-        driver = self.play("ruins-1")
-        mechanisms = driver.level.mechanisms
-        bridge = mechanisms.bridges["old-crossing"]
-        self.assertIsNone(bridge.bounds)
-        self.assertTrue(bridge.root.is_hidden())
-        driver.hop(1)
-        driver.walk(0, 12.8)
-        driver.walk(0, 33.5)
-        self.assertIs(driver.player.support, driver.level.platforms[3])
-        driver.walk(3.9, 33.5)
-        driver.hop(4)
-        driver.walk(12.1, 38)
-        driver.hop(5)
-        driver.hop(6)
-        driver.hop(7)
-        self.cross_spikes(driver, 1, (36, 48.15), (36, 52.3))
-        driver.hop(8)
-        self.cross_spikes(driver, 2, (36, 59.6), (36, 62.7))
-        for target in range(9, 20):
-            driver.hop(target)
-        self.cross_spikes(driver, 3, (56, 129.2), (56, 132.7))
-        driver.hop(20)
-        driver.finish()
+        d = self.play("ruins-1")
+        d.hops("AB1", "AB2", "B")
+        d.travel("C")
+        bridges = d.mechanisms.bridges
+        d.frame()
+        self.assertTrue(all(b.bounds is not None for b in bridges.values()))
+        d.hops("CD1", "CD2", "CD3", "CD4", "D")
+        for name in ("DE-bend1", "DE-bend2", "DE-bend3", "DE-bend4", "E"):
+            d.travel(name)
+        d.travel("EF-takeoff")
+        d.hops("EF-islet", "EF-landing")
+        d.travel("F")
+        plate = d.mechanisms.plates[1]
+        self.assertGreater(plate.remaining, .5)
+        print(f"2-1 door: {plate.duration - plate.remaining:.2f} s")
+        d.hops("FG", "G")
+        d.travel("H")
+        d.hops("HI1", "HI2", "HI3", "HI4", "I")
+        d.travel("J")
+        d.travel("JK-takeoff")
+        d.hops("JK-islet", "JK-landing")
+        d.travel("K")
+        self._finish(d)
         self.assertTrue(self.game.catalog.available("ruins-2", self.game.profile.completed))
         self.assertIn("ruins-1", self.game.store.load().completed)
 
     def test_maze_keys_in_both_orders_and_exit(self):
         for right_first in (False, True):
             with self.subTest(right_first=right_first):
-                driver = self.play("ruins-2")
-                driver.walk(0, 17)
-                self.assertFalse(driver.level.finish.unlocked)
+                d = self.play("ruins-2")
+                d.hops("AB1", "AB2", "B")
+                self.assertFalse(d.level.finish.unlocked)
                 if right_first:
-                    driver.walk(12, 19.3)
-                    driver.walk(23, 19.3)
-                    driver.walk(23, 16)
-                    driver.walk(32, 16)
-                    driver.walk(32, 33.9)
-                    self._amber(driver)
+                    self._east_wing(d, reverse=False)
                     self.assertEqual(self.game.progress.objectives, {"amber"})
-                    self._vault(driver)
-                    driver.walk(0, 33.4)
-                    driver.walk(-22, 33.4)
-                    driver.walk(-22, 39)
-                    driver.walk(-37, 39)
+                    self._west_wing(d, reverse=True)
                 else:
-                    driver.walk(-14.9, 17)
-                    driver.walk(-34, 17)
-                    self.cross_spikes(driver, 0, (-34, 24.5), (-34, 28.1))
-                driver.walk(-37, 35.5)
-                driver.walk(-37, 39)
-                driver.walk(-23, 39)
-                driver.walk(-23, 33.2)
-                driver.walk(0, 33.2)
-                if not right_first:
+                    self._west_wing(d, reverse=False)
                     self.assertEqual(self.game.progress.objectives, {"moss"})
-                    driver.walk(32, 33.9)
-                    self._amber(driver)
-                    driver.walk(0, 33.5)
+                    self._east_wing(d, reverse=True)
                 self.assertEqual(self.game.progress.objectives, {"moss", "amber"})
-                self.assertTrue(driver.level.finish.unlocked)
-                driver.walk(0, 59)
-                driver.finish()
+                self.assertTrue(d.level.finish.unlocked)
+                d.hops("BG1", "BG2", "G")
+                d.travel("L", offset=-.75)
+                self._finish(d)
                 self.assertTrue(self.game.catalog.available("ruins-3", self.game.profile.completed))
 
-    def _amber(self, driver):
-        self.cross_spikes(driver, 1, (32, 34.6), (32, 38.6))
-        self.cross_spikes(driver, 1, (32, 38.6), (32, 34.6))
+    def _west_wing(self, d, *, reverse):
+        if reverse:
+            d.hops("FG2", "FG1", "F")
+            d.travel("E")
+            d.travel("D")
+            d.hops("CD4", "CD3", "CD2", "CD1", "C")
+            self._west_bonus(d)
+            d.travel("B")
+        else:
+            d.travel("C")
+            self._west_bonus(d)
+            d.hops("CD1", "CD2", "CD3", "CD4", "D")
+            d.travel("E")
+            d.travel("F")
+            d.hops("FG1", "FG2", "G")
 
-    def _vault(self, driver):
-        door = driver.level.mechanisms.doors[1]
-        driver.walk(21.1, 37.3)
-        driver.walk(21.1, 50)
-        self.assertIs(driver.player.support, driver.level.platforms[14])
-        driver.stage.wait(8)
-        self.assertEqual(door.bounds, door.home)
-        driver.walk(21.1, 47.4)
-        self.wait(driver, lambda: door.lift > 2.0)
-        driver.walk(21.1, 34)
-        self.assertIs(driver.player.support, driver.level.platforms[10])
+    def _west_bonus(self, d):
+        d.hops("CW1", "CW2", "CW3", "West")
+        for dx in (0, -1, 1, 0):
+            x, y = d.deck("West").origin[:2]
+            d.walk(x + dx, y + 1)
+        d.hops("CW3", "CW2", "CW1", "C")
+        d.travel("C")
+
+    def _east_wing(self, d, *, reverse):
+        if reverse:
+            d.hops("KG2", "KG1", "K")
+            d.travel("East")
+            d.travel("K")
+            d.travel("J")
+            d.travel("I")
+            d.travel("H")
+            d.travel("B")
+        else:
+            d.travel("H")
+            d.travel("I")
+            d.travel("J")
+            d.travel("K")
+            d.travel("East")
+            d.travel("K")
+            d.hops("KG1", "KG2", "G")
 
     def test_respawn_keeps_keys_and_reset_clears_timers_and_projectiles(self):
         catalog = self.game.catalog
         self.assertFalse(catalog.available("ruins-1", {"islands-1", "islands-2"}))
         self.assertFalse(catalog.available("ruins-2", {"islands-1", "islands-2",
                                                       "islands-3"}))
-        driver = self.play("ruins-2")
-        key = driver.level.goals[0]
-        driver.stage.stand_on(4, x=-37, y=35.5)
-        driver.stage.frame("w")
+        d = self.play("ruins-2")
+        key = d.level.goals[0]
+        d.stage.stand_on(d.markers["E"])
+        d.stage.frame("w")
         self.assertEqual(self.game.progress.objectives, {"moss"})
         self.assertTrue(key.root.is_hidden())
-        driver.stage.stand_on(6)
-        driver.stage.frame()
         checkpoint = self.game.progress.last_checkpoint
-        driver.stage.stand_on(4, x=-34, y=26.2)
+        spike = d.mechanisms.spikes[1]
+        d.stage.stand_on(d.markers["DE"], x=spike.center[0], y=spike.center[1])
         for _ in range(310):
-            driver.stage.frame()
+            d.stage.frame()
             if self.game.death is not None:
                 break
         self.assertEqual(self.game.progress.hits, 1)
-        driver.stage.wait(1.0)
+        d.stage.wait(1.0)
         self.assertIsNone(self.game.death)
         self.assertEqual(self.game.progress.last_checkpoint, checkpoint)
+        self.assertIs(d.player.support, d.deck("E"))
         self.assertEqual(self.game.progress.objectives, {"moss"})
         self.assertTrue(key.root.is_hidden())
-        launcher = driver.level.mechanisms.launchers[0]
+        launcher = d.mechanisms.launchers[0]
         launcher.update(launcher.cooldown, ())
         shot = launcher.shots[-1].node
-        driver.stage.restart_with_key()
+        d.stage.restart_with_key()
         self.assertFalse(self.game.progress.objectives)
         self.assertFalse(key.root.is_hidden())
         self.assertTrue(shot.is_empty())
 
-        driver = self.play("ruins-3")
-        mechanisms = driver.level.mechanisms
-        bridge = mechanisms.bridges["wind-bridge"]
-        door = mechanisms.doors[0]
-        driver.stage.stand_on(5, x=26.9, y=34)
-        driver.stage.frame("w")
-        driver.stage.wait(1)
-        self.assertIsNotNone(bridge.bounds)
-        self.assertGreater(door.lift, 3.3)
-        driver.stage.wait(6)
-        self.assertLess(mechanisms.plates[0].remaining, bridge.warning)
-        self.assertFalse(bridge.root.is_hidden())
-        driver.stage.wait(2)
-        self.assertIsNone(bridge.bounds)
-        self.assertTrue(bridge.root.is_hidden())
-        self.assertEqual(door.bounds, door.home)
-        driver.walk(25.1, 34)
-        driver.walk(26.9, 34)
-        driver.frame()
-        self.assertIsNotNone(bridge.bounds)
-        launcher = mechanisms.launchers[-1]
+        d = self.play("ruins-3")
+        m = d.mechanisms
+        plate = m.plates[0]
+        d.stage.stand_on(d.markers["E"])
+        d.stage.frame("w")
+        d.stage.wait(1)
+        self.assertTrue(all(bridge.bounds for bridge in m.bridges.values()))
+        d.stage.wait(7.5)
+        self.assertLess(plate.remaining, 1.45)
+        d.stage.wait(2)
+        self.assertTrue(all(bridge.bounds is None for bridge in m.bridges.values()))
+        x, y = d.deck("E").origin[:2]
+        d.walk(x + 1.7, y)
+        d.walk(x, y)
+        d.frame()
+        self.assertTrue(all(bridge.bounds for bridge in m.bridges.values()))
+        launcher = m.launchers[-1]
         launcher.update(launcher.cooldown, ())
         shot = launcher.shots[-1].node
-        old_level = driver.level.root
+        old_level = d.level.root
         self.game.load_level("islands-1")
         self.assertTrue(old_level.is_empty())
         self.assertTrue(shot.is_empty())
 
     def test_wind_temple_from_spawn_to_summit(self):
-        driver = self.play("ruins-3")
-        for target in range(1, 6):
-            driver.hop(target)
-        driver.walk(26.9, 34)
-        driver.walk(44.2, 34)
-        self.cross_spikes(driver, 0, (44.2, 34), (55, 34))
-        for target in range(8, 16):
-            driver.hop(target)
-        lift = driver.level.platforms[15]
-        self.wait(driver, lambda: lift.offset >= lift.amplitude - .02)
-        driver.hop(16)
-        driver.hop(22)
-        driver.walk(23.2, 34.8)
-        driver.hop(16)
-        driver.hop(17)
-        driver.walk(-.35, 35.8)
-        driver.hop(18)
-        driver.walk(-15.9, 35.8)
-        driver.hop(19)
-        driver.hop(20)
-        self.cross_spikes(driver, 1, (-17.8, 57.15), (-17.8, 60.8))
-        driver.hop(21)
-        driver.finish()
+        d = self.play("ruins-3")
+        d.travel("SouthEast")
+        d.hops("AB-north1", "AB-north2", "B", "LiftEast", "C")
+        d.travel("NorthEast")
+        d.travel("D")
+        d.spring("SpringWest", "LandingWest")
+        d.hops("DE-west1", "DE-west2", "NorthWest")
+        d.travel("E")
+        d.hops("EBonus1", "EBonus2", "Bonus")
+        x, y = d.deck("Bonus").origin[:2]
+        for dx, dy in ((1, 0), (0, 1), (-1, 0), (0, 0)):
+            d.walk(x + dx, y + dy)
+        d.hops("EBonus2", "EBonus1", "E")
+        d.travel("E")
+        d.hops("EF-bridge1", "EF-bridge2", "EF-bridge3", "EF-bridge4",
+               "SouthWest", "EF-east1", "EF-east2", "F")
+        d.travel("EastBase")
+        d.hops("LiftHigh", "G")
+        d.travel("GH-start")
+        d.hops("GH-jump", "GH-beam")
+        d.travel("GH-beam", offset=4.8)
+        d.hops("GH-rest")
+        d.travel("UpperEast")
+        d.hops("GH-west1", "GH-west2", "GH-west3", "H")
+        d.travel("H")
+        d.travel("HI-road", offset=-3.13)
+        d.hops("HI-drop1", "HI-drop2")
+        d.spring("SpringSummit", "I", jump=True)
+        self._finish(d)
         self.assertIsNone(self.game.app.next_level())
+
+    def _jump_attempt(self, d, name, x, y, target, frames=60):
+        d.stage.stand_on(d.markers[name], x=x, y=y)
+        height = d.player.position.z
+        top = height
+        touched = set()
+        for i in range(frames):
+            d.stage.frame(d.controls(*target), jump=i == 0)
+            touched.add(d.player.support)
+            top = max(top, d.player.position.z)
+        return touched, top - height
+
+    def test_blockades_resist_direct_jumps_and_edge_routes(self):
+        for course in self.game.catalog.courses.values():
+            if course.biome == "ruins":
+                self._assert_routes_separated(course)
+        d = self.play("ruins-1")
+        # У активной полосы даже стопы на самом краю дорожки задевают шипы.
+        trap = d.mechanisms.spikes[0]
+        lane = d.deck("BC")
+        x, y, z = trap.center
+        fringe = y + lane.size[1] / 2 + settings.PLAYER_RADIUS - .04
+        body = PLAYER_BOUNDS.translated((x, fringe, z))
+        trap.update(trap.safe + trap.warning - trap.phase + .01)
+        self.assertTrue(trap.hits(body))
+        # Старт у самой кромки полосы, прыжок начинается до первого контакта.
+        d.mechanisms.clock = trap.safe + trap.warning - trap.phase + .03
+        self._jump_attempt(d, "BC", trap.box.maximum[0] + .36, fringe,
+                           (trap.box.minimum[0] - 3, fringe))
+        self.assertEqual(self.game.progress.hits, 1)
+
+        d = self.play("ruins-1")
+        doorway = d.mechanisms.doors[0]
+        x = doorway.home.minimum[0] - settings.PLAYER_RADIUS - .03
+        y = d.deck("EF-landing").origin[1] + .98
+        self._jump_attempt(d, "EF-landing", x, y, (x + 7, y))
+        self.assertLess(d.player.position.x, doorway.home.minimum[0])
+        self.assertEqual(doorway.lift, 0)
+
+        d = self.play("ruins-1")
+        f, g = d.deck("F"), d.deck("G")
+        # Паром у дальнего причала: разгон с выгодной кромки не заменяет переправу.
+        ferry = d.deck("FG")
+        ferry.elapsed = next(i / 120 for i in range(900)
+                             if ferry.offset_at(i / 120) > ferry.amplitude - .02)
+        touched, _ = self._jump_attempt(d, "F", f.origin[0], f.bounds.maximum[1] - .03,
+                                        g.origin[:2])
+        self.assertNotIn(g, touched)
+        self.assertNotIn(ferry, touched)
+
+        d = self.play("ruins-1")
+        e, h = d.deck("E"), d.deck("H")
+        touched, _ = self._jump_attempt(d, "E", e.origin[0], e.bounds.maximum[1] - .03,
+                                        h.origin[:2])
+        self.assertNotIn(h, touched)
+
+        d = self.play("ruins-3")
+        b, c = d.deck("B"), d.deck("C")
+        lift = d.deck("LiftEast")
+        lift.elapsed = next(i / 120 for i in range(900)
+                            if lift.offset_at(i / 120) > lift.amplitude - .02)
+        touched, rise = self._jump_attempt(d, "B", b.origin[0], b.bounds.maximum[1] - .03,
+                                           c.origin[:2])
+        self.assertNotIn(c, touched)
+        self.assertNotIn(lift, touched)
+        self.assertLess(rise, 1.71)
+
+        d = self.play("ruins-2")
+        # С бонусного острова у C нельзя срезать путь к западному ключу.
+        west, key_room = d.deck("West"), d.deck("E")
+        touched, _ = self._jump_attempt(d, "West", west.bounds.minimum[0] + .03,
+                                        west.bounds.maximum[1] - .03, key_room.origin[:2])
+        self.assertNotIn(key_room, touched)
+        self.assertFalse(self.game.progress.objectives)
+
+    def _assert_routes_separated(self, course):
+        neighbors = [set() for _ in course.platforms]
+        for a, b in course.links:
+            neighbors[a].add(b)
+            neighbors[b].add(a)
+        limit = 4.812 + 2 * settings.PLAYER_RADIUS
+        names = {index: name for name, index in course.landmarks.items()}
+        for i, (x, y, w, length, z) in enumerate(course.platforms):
+            close = {i}
+            for _ in range(3):
+                close |= set().union(*(neighbors[index] for index in close))
+            for j in range(i + 1, len(course.platforms)):
+                tx, ty, tw, tl, tz = course.platforms[j]
+                if j in close or abs(z - tz) > .10:
+                    continue
+                gap = hypot(max(0, abs(x - tx) - (w + tw) / 2),
+                            max(0, abs(y - ty) - (length + tl) / 2))
+                self.assertGreater(gap, limit,
+                                   f"{course.id}: {names[i]} → {names[j]}")

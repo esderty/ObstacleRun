@@ -11,11 +11,12 @@ from src.physics import Box
 from src.platforms import Platform
 
 
-STONE = (.39, .41, .40, 1)
-EDGE = (.54, .56, .48, 1)
+STONE = (.41, .43, .38, 1)
+EDGE = (.78, .72, .56, 1)
 MAGIC = (.35, .91, .86, 1)
 ALERT = (1, .52, .18, 1)
-DORMANT = (.46, .42, .62, 1)
+DORMANT = (.58, .47, .76, 1)
+MECHANISM = (.84, .65, .32, 1)
 SHOT_RADIUS = .23
 MAX_SHOTS = 4
 
@@ -31,7 +32,7 @@ class Plate:
         self.root.set_pos(*offset, 0)
         make_disc(self.root, "plate-socket", (0, 0, .04), .96, .08, STONE, sides=8)
         self.stone = make_disc(self.root, "plate-stone", (0, 0, .11), .79,
-                               .10, EDGE, sides=8)
+                               .10, MECHANISM, sides=8)
         self.rune = make_block(self.stone, "plate-rune", (0, 0, .065),
                                (.72, .72, .025), MAGIC)
         self.rune.set_h(45)
@@ -86,6 +87,12 @@ class Door:
                     else (0, side * size[1] / 2))
             make_block(self.root, "door-jamb", (x, y, .21),
                        (.38, .38, size[2] + .42), EDGE)
+        trim = (size[0] * .92, size[1] + .04, .09) if along_x else (
+            size[0] + .04, size[1] * .92, .09,
+        )
+        for height in (-.68, .68):
+            make_block(self.slab, "door-stone-course", (0, 0, height),
+                       trim, MECHANISM)
         self.rune = make_block(self.slab, "door-rune", (0, 0, 0),
                                (.60, .60, .60), DORMANT)
         self.rune.set_h(45)
@@ -306,6 +313,13 @@ class Mechanisms:
             make_block(parent, "stone-wall", center, size, STONE)
             top = (center[0], center[1], center[2] + size[2] / 2)
             make_block(parent, "wall-cap", top, (size[0], size[1], .10), EDGE)
+            along_x = size[0] > size[1]
+            for side in (-1, 1):
+                dx, dy = ((side * size[0] * .38, 0) if along_x
+                          else (0, side * size[1] * .38))
+                make_block(parent, "wall-buttress",
+                           (center[0] + dx, center[1] + dy, center[2] - .12),
+                           (.32, .32, size[2] * .87), EDGE)
         self.hints = {platforms[index]: message
                       for index, message in config.get("hints", ())}
         self.reset()

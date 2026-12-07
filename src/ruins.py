@@ -1,14 +1,15 @@
 """Переиспользуемые каменные детали парящих руин."""
 
-from math import cos, pi, sin
+from math import ceil, cos, pi, sin
 
 from src.geometry import make_block, make_disc, make_faceted
 
 
-STONE = (.43, .45, .43, 1)
-CAP = (.62, .60, .51, 1)
-MOSS = (.30, .43, .34, 1)
-CRYSTALS = ((.41, .83, .77, 1), (.78, .68, .47, 1), (.69, .58, .86, 1))
+STONE = (.52, .53, .48, 1)
+CAP = (.78, .72, .56, 1)
+MOSS = (.44, .52, .32, 1)
+BASE = (.34, .36, .34, 1)
+CRYSTALS = ((.41, .83, .77, 1), (.84, .65, .32, 1), (.58, .47, .76, 1))
 
 
 def _column(parent, x, y, height, broken):
@@ -35,16 +36,40 @@ def _arch(parent, x, y):
         _column(parent, x + side * .85, y, 1.39, False)
 
 
-def decorate_ruins(platforms, bridges):
+def _paving(parent, width, depth, index):
+    nx, ny = ceil(width / 1.23), ceil(depth / 1.32)
+    dx, dy = width / nx, depth / ny
+    tones = (STONE, (.55, .55, .49, 1), (.57, .56, .49, 1), (.48, .50, .46, 1))
+    for row in range(ny):
+        y = (row + .5) * dy - depth / 2
+        for col in range(nx):
+            x = (col + .5) * dx - width / 2
+            tone = tones[(row + 3 * col + index) % len(tones)]
+            make_block(parent, "paving-stone", (x, y, .008),
+                       (dx - .033, dy - .062, .016), tone, top_scale=.987)
+
+
+def _balustrade(parent, x, y):
+    for offset, height in ((-.62, .23), (.06, .48), (.66, .32)):
+        make_block(parent, "broken-balustrade", (x, y + offset, height / 2),
+                   (.24, .45, height), CAP, top_scale=.82)
+
+
+def decorate_ruins(platforms, bridges, moving):
     for index, platform in enumerate(platforms):
         width, depth = platform.size
-        if index in bridges or min(width, depth) < 4.5:
+        if index in bridges or index in moving:
+            continue
+        decor = platform.root.attach_new_node("ruins-stonework")
+        _paving(decor, width, depth, index)
+        if min(width, depth) < 4.5:
+            decor.flatten_strong()
             continue
         side = 1 if index % 2 else -1
         x, y = side * (width / 2 - .46), -depth / 2 + .69
-        decor = platform.root.attach_new_node("ruins-stonework")
         _column(decor, x, y, 1.0 + index % 3 * .32, True)
-        if index % 4 == 0 and width >= 8:
+        _balustrade(decor, -side * (width / 2 - .27), -.14)
+        if index % 4 == 0 and width >= 5:
             _arch(decor, -side * (width / 2 - 1.45), depth / 2 - .82)
         for offset in (-.38, .25, .79):
             slab = make_block(decor, "moss", (x * .77, y + offset, .025),
@@ -56,3 +81,27 @@ def decorate_ruins(platforms, bridges):
                                    (.32, .36, height), color, sides=5, bands=2)
             crystal.set_light_off()
         decor.flatten_strong()
+
+
+def build_tower(parent, x, y, summit):
+    tower = parent.attach_new_node("ancient-tower")
+    tower.set_pos(x, y, summit)
+    for floor in range(5):
+        z = -2.35 - floor * 4.65
+        radius = 2.72 + floor * .22
+        make_disc(tower, "tower-wall", (0, 0, z), radius, 4.65, STONE, sides=8)
+        make_disc(tower, "tower-cornice", (0, 0, z + 2.10),
+                  radius + .17, .30, CAP, sides=8)
+        for side in range(8):
+            angle = pi * (side + .5) / 4
+            cx, cy = cos(angle), sin(angle)
+            alcove = make_block(tower, "tower-recess",
+                                (cx * radius * .93, cy * radius * .93, z - .35),
+                                (.81, .25, 2.45), BASE, top_scale=.77)
+            alcove.set_h(angle * 180 / pi - 90)
+            jewel = make_faceted(tower, "tower-seal",
+                                 (cx * radius, cy * radius, z + .18),
+                                 (.30, .30, .53), CRYSTALS[2], sides=4, bands=2)
+            jewel.set_light_off()
+    make_disc(tower, "tower-podium", (0, 0, -.26), 3.35, .50, CAP, sides=8)
+    tower.flatten_strong()
