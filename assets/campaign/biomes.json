@@ -68,6 +68,16 @@
   {
     "id": "fire",
     "name": "Огненные земли",
-    "levels": []
+    "levels": ["fire-1", "fire-2", "fire-3"],
+    "style": {
+      "terrain": "fire",
+      "scenery_seed": 84203,
+      "sky_color": [0.42, 0.27, 0.28, 1],
+      "sun_color": [0.96, 0.64, 0.43, 1],
+      "ambient_color": [0.55, 0.45, 0.48, 1],
+      "horizon_color": [0.91, 0.51, 0.40],
+      "zenith_color": [0.33, 0.21, 0.35],
+      "below_sky_color": [0.63, 0.28, 0.25]
+    }
   }
 ]

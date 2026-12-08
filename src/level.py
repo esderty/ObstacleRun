@@ -4,7 +4,8 @@ from panda3d.core import NodePath, Vec3
 
 from src.campaign import Biome, Course
 from src.collectibles import Coin
-from src.environment import Environment, FACTORY_PALETTE, RUINS_PALETTE, WINTER_PALETTE
+from src.environment import (Environment, FACTORY_PALETTE, FIRE_PALETTE,
+                             RUINS_PALETTE, WINTER_PALETTE)
 from src.factory import ControlledLift, OrbitalPlatform, decorate_factory
 from src.geometry import make_block, make_mesh
 from src.lighting import SHADOW_MASK
@@ -17,6 +18,7 @@ from src.platforms import TRIM, FallingPlatform, MovingPlatform
 from src.platforms import Platform
 from src.ruins import build_tower, decorate_ruins
 from src.winter import ICE, SNOW, decorate_winter
+from src.volcano import Ash, STONE, decorate_deck
 
 
 class Level:
@@ -26,6 +28,9 @@ class Level:
         self.ruins = biome.style.get("terrain") == "ruins"
         self.factory = biome.style.get("terrain") == "factory"
         self.winter = biome.style.get("terrain") == "winter"
+        self.fire = biome.style.get("terrain") == "fire"
+        self.scheduled = {index for section in course.mechanisms.get("sections", ())
+                          for index in section.get("collapse", ())}
         self.orbits = course.mechanisms.get("orbits", ())
         self.orbital_decks = {
             index: (orbit, orbit.get("phase", 0) + slot * 360 / len(orbit["platforms"]))
@@ -47,6 +52,9 @@ class Level:
             platform for platform in self.platforms
             if isinstance(platform, (MovingPlatform, FallingPlatform, OrbitalPlatform))
         )
+        self.contact_falling = {deck for index, deck in enumerate(self.platforms)
+                                if isinstance(deck, FallingPlatform)
+                                and index not in self.scheduled}
         for platform in self.dynamic_platforms:
             platform.root.set_tag("occlusion-motion", "")
         self.start = self.platforms[course.spawn["platform"]]
@@ -108,6 +116,13 @@ class Level:
                            for point in course.checkpoints)}
             for index in landmarks:
                 decorate_winter(self.platforms[index], index)
+        self.ash = Ash(self.root, self.platforms) if self.fire else None
+        if self.fire:
+            for index, deck in enumerate(self.platforms):
+                moving = isinstance(deck, (MovingPlatform, OrbitalPlatform))
+                if not moving and not isinstance(deck, FallingPlatform):
+                    deck.deck.set_color(*STONE)
+                decorate_deck(deck, index, moving)
 
     def close(self) -> None:
         if self.mechanisms is not None:
@@ -164,6 +179,8 @@ class Level:
             coin.animate(self.coin_time)
 
     def animate_details(self, dt: float) -> None:
+        if self.ash is not None:
+            self.ash.animate(self.coin_time)
         if self.mechanisms is not None:
             for wind in self.mechanisms.winds:
                 wind.animate(self.mechanisms.clock)
@@ -214,8 +231,12 @@ class Level:
     ) -> Platform:
         position, size = (x, y, top), (width, length)
         palette = FACTORY_PALETTE if self.factory else RUINS_PALETTE if self.ruins else None
-        style = {"palette": WINTER_PALETTE if self.winter else palette,
-                 "plants": not (self.factory or self.winter)}
+        style = {"palette": FIRE_PALETTE if self.fire else
+                 WINTER_PALETTE if self.winter else palette,
+                 "plants": not (self.factory or self.winter or self.fire)}
+        if index in self.scheduled:
+            return FallingPlatform(self.root, index, position, size, break_after=.72,
+                                   recovery=float("inf"), **style)
         if index in self.course.fragile:
             warning, recovery = self.course.fragile[index]
             return FallingPlatform(self.root, index, position, size, ice=True,

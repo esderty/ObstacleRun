@@ -5,7 +5,9 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from src import settings
-from src.results import RecordStore, Records, evaluate_run
+from src.results import Medal, RecordStore, Records, evaluate_run
+
+CAMPAIGN_FINALE = "fire-3"
 from src.storage import write_json
 
 
@@ -83,11 +85,18 @@ class Course:
         orbits = self.mechanisms.get("orbits", ())
         presses = self.mechanisms.get("presses", ())
         barriers = self.mechanisms.get("barriers", ())
+        sections = self.mechanisms.get("sections", ())
+        heated = self.mechanisms.get("heated", ())
+        scheduled = [index for section in sections for index in section.get("collapse", ())]
+        section_platforms = scheduled + [index for section in sections
+                                        for index in section.get("restore", ())]
         endpoints = (*bridges, *doors, *conveyors, *drives, *presses, *barriers)
         targets = {item["id"] for item in endpoints}
         seats = [i for orbit in orbits for i in orbit["platforms"]]
         refs = [*self.moving, *self.falling, *self.pads, *self.landmarks.values(),
-                *self.surfaces, *self.fragile,
+                *self.surfaces, *self.fragile, *section_platforms,
+                *(item["platform"] for item in heated),
+                *(section["checkpoint"] for section in sections),
                 self.spawn["platform"],
                 self.finish["platform"], *(row[0] for row in self.beams),
                 *(row[0] for row in self.pendulums), *(row[0] for row in self.coins),
@@ -153,11 +162,31 @@ class Course:
                        for item in self.mechanisms.get("winds", ()))
                 or any(min(*item["size"], item["safe"], item["warning"],
                            item.get("height", 4.2), item.get("gravity", 18)) <= 0
-                       for item in self.mechanisms.get("icicles", ()))
+                       for key in ("icicles", "rocks") for item in self.mechanisms.get(key, ()))
                 or self.spawn["platform"] in bridge_indices
                 or any((row if isinstance(row, int) else row[0]) in bridge_indices
                        for row in self.checkpoints)
                 or not controlled <= targets
+                or (sections and tuple(section["checkpoint"] for section in sections)
+                    != tuple(point if isinstance(point, int) else point[0]
+                             for point in self.checkpoints))
+                or len(scheduled) != len(set(scheduled))
+                or bool(set(scheduled).intersection(
+                    (*self.moving, *self.falling, *self.fragile, *bridge_indices, *seats)))
+                or any(item["limit"] <= 0 or item.get("cooling", .44) <= 0
+                       or not 0 <= item.get("section", 0) < max(1, len(sections))
+                       for item in heated)
+                or any(len(item["size"]) != 3 or len(item["cycle"]) != 4
+                       or min(*item["size"], *item["cycle"]) <= 0
+                       for item in self.mechanisms.get("geysers", ()))
+                or any(section.get("trigger", "leave") not in {"leave", *controlled}
+                       or section.get("delay", 0) < 0 or section.get("interval", 1) <= 0
+                       or section["checkpoint"] in section_platforms for section in sections)
+                or any(len(lava["center"]) != 2 or len(lava["size"]) != 2 or min(lava["size"]) <= 0
+                       or lava["maximum"] < lava["initial"] or lava.get("speed", 0) < 0
+                       or lava.get("delay", 0) < 0
+                       or lava["initial"] >= self.platforms[section["checkpoint"]][4]
+                       for section in sections if (lava := section.get("lava")))
                 or any(not item["targets"] or
                        (item.get("duration") is not None and item["duration"] <= 0)
                        for item in plates)
@@ -224,6 +253,27 @@ class Catalog:
 class CampaignProgress:
     records: dict[str, Records] = field(default_factory=dict)
     completed: set[str] = field(default_factory=set)
+
+    @property
+    def finished(self) -> bool:
+        # Список прохождений сохраняется и при очистке личного рекорда.
+        return CAMPAIGN_FINALE in self.completed
+
+    def totals(self, catalog):
+        medals = dict.fromkeys(Medal, 0)
+        coins = 0
+        by_level = {}
+        for key, record in self.records.items():
+            course = key.partition("@")[0]
+            if course in catalog.courses:
+                by_level.setdefault(course, []).append(record)
+        for records in by_level.values():
+            best = max((record.best_medal for record in records if record.best_medal),
+                       default=None)
+            if best is not None:
+                medals[best] += 1
+            coins += max(record.most_coins for record in records)
+        return len(self.completed.intersection(catalog.courses)), medals, coins
 
 
 class CampaignStore:

@@ -30,7 +30,7 @@ from src.obstacles import Pendulum
 from src.occlusion import CameraOcclusion
 from src.pads import PadKind
 from src.player import Player
-from src.platforms import FallingPlatform, MovingPlatform
+from src.platforms import MovingPlatform
 from src.preferences import PreferencesStore
 from src.progress import RunProgress
 from src.results import FinishResult, Records, RecordStore
@@ -329,6 +329,8 @@ class ObstacleRun(ShowBase):
         self._fall_cued = False
         self._at_gate = False
         last = self.progress.last_checkpoint
+        if self.level.mechanisms is not None:
+            self.level.mechanisms.restore_section()
         if last is None:
             self.player.respawn(self.level.spawn, self.level.start)
         else:
@@ -426,7 +428,7 @@ class ObstacleRun(ShowBase):
             elif self.app.shows_demo:
                 self.camera_rig.update_menu(dt)
                 self._render_art(dt, demo=True)
-            elif self.app.current is Screen.VICTORY:
+            elif self.app.current in (Screen.VICTORY, Screen.CAMPAIGN_COMPLETE):
                 self._victory_remaining = 0.0
                 if self.effects.particles:
                     self.effects.clear()
@@ -540,7 +542,8 @@ class ObstacleRun(ShowBase):
         surface = (0.0, 0.0)
         if mechanisms is not None:
             mechanisms.advance(dt, self.player.bounds, self.progress.objectives,
-                               self._mechanism_warning if self.audio.available else None)
+                               self._mechanism_warning if self.audio.available else None,
+                               self.player.support)
             belt = mechanisms.conveyors.get(self.player.support)
             if belt is not None:
                 surface = belt.velocity
@@ -555,6 +558,9 @@ class ObstacleRun(ShowBase):
         if self.player.jumped:
             self.audio.play("jump")
         body = self.player.bounds
+        if mechanisms is not None:
+            for deck in mechanisms.heated:
+                deck.advance(dt, self.player.support, body)
         hazard = None if blocked else self.level.hit_hazard(body)
         if blocked or hazard is not None:
             if blocked or hazard not in self.level.hazards:
@@ -573,12 +579,14 @@ class ObstacleRun(ShowBase):
             return True
 
         support = self.player.support
-        if isinstance(support, FallingPlatform) and support.arm():
+        if support in self.level.contact_falling and support.arm():
             self.audio.play("platform_warning")
         for index, checkpoint in enumerate(self.level.checkpoints):
             if support is not checkpoint.platform:
                 continue
             if self.progress.activate(index):
+                if mechanisms is not None and mechanisms.sections:
+                    mechanisms.section = index
                 checkpoint.set_active(True)
                 self.effects.emit(Effect.CHECKPOINT, self.player.position)
                 self.audio.play("checkpoint")

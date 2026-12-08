@@ -13,6 +13,7 @@ from src import settings
 from src.geometry import MATTE, make_block, make_faceted, make_mesh, occluding
 from src.preferences import Quality
 from src.winter import DEEP_ICE, FIR, ICE, ROCK, SNOW, frozen_fir, frozen_waterfall
+from src import volcano
 
 
 SUN_VECTOR = Vec3(-0.49, 0.69, 0.54).normalized()
@@ -49,6 +50,8 @@ FACTORY_PALETTE = Palette((.25, .31, .33, 1), (.30, .29, .28, 1),
                           (.286, .329, .365, 1), (.32, .39, .36, 1),
                           (.68, .52, .30, 1))
 WINTER_PALETTE = Palette(SNOW, DEEP_ICE, ROCK, FIR, ICE)
+FIRE_PALETTE = Palette(volcano.STONE, volcano.BASALT, volcano.ROCK,
+                       volcano.ASH, volcano.GLOW)
 
 
 def route_palette(index: int) -> Palette:
@@ -216,9 +219,12 @@ class Environment:
         self.ruins = style.get("terrain") == "ruins"
         self.factory = style.get("terrain") == "factory"
         self.winter = style.get("terrain") == "winter"
+        self.fire = style.get("terrain") == "fire"
         rng = Random(style.get("scenery_seed", settings.SCENERY_SEED))
         if layout != "linear":
             self._outside_route(rng)
+            if self.fire and layout == "crater":
+                volcano.volcanic_crater(self.root, self.platforms)
             return
         islands = [(-12, 9.5, -4.7, 7.0), (12, 19, -5.3, 5.2),
                    (-26, 34, -9.5, 15.0), (22, 51, -5.2, 9.0)]
@@ -261,7 +267,8 @@ class Environment:
         node = self.root.attach_new_node("wild-island")
         node.set_pos(*position)
         node.set_h(rng.uniform(-30, 30))
-        palette = (WINTER_PALETTE if self.winter else FACTORY_PALETTE if self.factory
+        palette = (FIRE_PALETTE if self.fire else WINTER_PALETTE if self.winter
+                   else FACTORY_PALETTE if self.factory
                    else RUINS_PALETTE if self.ruins else
                    PALETTES[min(3, max(0, int(position[1] // 70)))])
         body = node.attach_new_node("island-rock")
@@ -273,7 +280,9 @@ class Environment:
         scenery.set_tag("camera-fade", "")
         for x, y in ((-0.21, 0.09), (0.05, 0.18), (0.21, -0.14)):
             tree_height = rng.uniform(.19, .30) * width
-            if self.winter:
+            if self.fire:
+                volcano.volcanic_columns(extras, x * width, y * width, tree_height)
+            elif self.winter:
                 frozen_fir(extras, x * width, y * width, tree_height)
             else:
                 _tree(extras, x * width, y * width, tree_height, palette, rng)
@@ -288,7 +297,9 @@ class Environment:
         body.flatten_strong()
         scenery.flatten_strong()
         if index % 5 == 0 or index == 1:
-            if self.winter:
+            if self.fire:
+                volcano.volcanic_fall(extras, width)
+            elif self.winter:
                 frozen_waterfall(extras, width)
             else:
                 self._waterfall(extras, width)

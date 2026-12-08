@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from enum import Enum, auto
 
 from src.display import Display, VideoTrial
+from src.campaign import CAMPAIGN_FINALE
 from src.preferences import AudioPreferences, Preferences, PreferencesStore
 from src.preferences import VideoMode
 
@@ -21,6 +22,7 @@ class Screen(Enum):
     ABOUT = auto()
     CELEBRATION = auto()
     VICTORY = auto()
+    CAMPAIGN_COMPLETE = auto()
     CONFIRM = auto()
     VIDEO = auto()
 
@@ -137,7 +139,7 @@ class Screens:
             self.open(Screen.PAUSE)
         elif self.current is Screen.CELEBRATION:
             self.victory()
-        elif self.current is Screen.VICTORY:
+        elif self.current in (Screen.VICTORY, Screen.CAMPAIGN_COMPLETE):
             self.to_main()
         else:
             self.back()
@@ -171,7 +173,8 @@ class Screens:
         self.open(Screen.LEVELS)
 
     def victory(self) -> None:
-        self._switch(Screen.VICTORY)
+        final = self.game.level_id == CAMPAIGN_FINALE and self.game.profile.finished
+        self._switch(Screen.CAMPAIGN_COMPLETE if final else Screen.VICTORY)
 
     def celebrate(self) -> None:
         self._switch(Screen.CELEBRATION)

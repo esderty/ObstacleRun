@@ -5,6 +5,7 @@ from random import Random
 
 from panda3d.core import LineSegs
 
+from src import volcano
 from src.geometry import make_block, make_faceted, occluding
 from src.physics import Box
 
@@ -125,23 +126,36 @@ class WindZone:
 
 class Icicle:
     def __init__(self, parent, *, center, size, safe, warning, phase=0,
-                 height=4.2, gravity=18.0):
+                 height=4.2, gravity=18.0, rock=False):
         self.center = center
         self.safe, self.warning, self.phase = safe, warning, phase
         self.height, self.gravity = height, gravity
         self.flight = sqrt(2 * height / gravity)
         self.period = safe + warning + self.flight
         self.elapsed = 0.0
-        self.root = parent.attach_new_node("icicle-trap")
+        self.mark_color, self.flash_color = (
+            (volcano.ASH, volcano.GLOW) if rock else (DEEP_ICE, WARNING)
+        )
+        depth = 1.20
+        self.root = parent.attach_new_node("volcanic-impact" if rock else "icicle-trap")
         self.root.set_pos(*center)
         self.mark = make_block(self.root, "icicle-warning", (0, 0, .018),
-                               (*size, .036), DEEP_ICE)
-        self.cluster = occluding(self.root.attach_new_node("falling-icicles"), moving=True)
-        for x in (-.33, 0, .33):
-            for y in (-.30, .30):
-                make_block(self.cluster, "icicle", (x * size[0], y * size[1], .60),
-                           (.32 * size[0], .37 * size[1], 1.20), ICE,
-                           bottom_scale=.04).set_h(9 if x else -12)
+                               (*size, .036), self.mark_color)
+        self.cluster = occluding(
+            self.root.attach_new_node("falling-rock" if rock else "falling-icicles"),
+            moving=True,
+        )
+        if rock:
+            for side, color in ((-1, volcano.ROCK), (1, volcano.ASH)):
+                make_faceted(self.cluster, "volcanic-rock", (side * size[0] * .23, 0, .6),
+                             (size[0] * .54, size[1], depth), color, sides=6, bands=2)
+            self.mark.set_light_off()
+        else:
+            for x in (-.33, 0, .33):
+                for y in (-.30, .30):
+                    make_block(self.cluster, "icicle", (x * size[0], y * size[1], .60),
+                               (.32 * size[0], .37 * size[1], depth), ICE,
+                               bottom_scale=.04).set_h(9 if x else -12)
         self.cluster.flatten_strong()
         self.footprint = Box.centered((center[0], center[1], center[2] + .60),
                                       (*size, 1.20))
@@ -168,7 +182,7 @@ class Icicle:
         flash = self.state == "falling" or (
             self.state == "warning" and sin(self.elapsed * tau * 4) > 0
         )
-        self.mark.set_color(*(WARNING if flash else DEEP_ICE))
+        self.mark.set_color(*(self.flash_color if flash else self.mark_color))
 
     def hits(self, body):
         return self.state == "falling" and self.bounds.overlaps(body)

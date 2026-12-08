@@ -74,6 +74,7 @@ class Menus:
             Screen.SETTINGS: self._settings, Screen.RECORDS: self._records,
             Screen.CONTROLS: self._controls, Screen.ABOUT: self._about,
             Screen.VICTORY: self._victory, Screen.CONFIRM: self._confirm,
+            Screen.CAMPAIGN_COMPLETE: self._campaign_complete,
             Screen.VIDEO: self._video,
         }
         pages[self.screen](app)
@@ -135,8 +136,30 @@ class Menus:
                          size=0.054)
         version = f"Версия {settings.VERSION}"
         self._label(version, 0, -0.850, 0.045, color=MUTED)
+        if app.game.profile.finished:
+            self._button("Итоги кампании", lambda: app.open(Screen.CAMPAIGN_COMPLETE),
+                         0, -.686, 1.16, height=.10, size=.049)
         if app.message:
             self._label(app.message, 0, -0.737, 0.037, color=WARNING, wrap=32)
+
+    def _campaign_complete(self, app):
+        self._panel("Кампания завершена!")
+        catalog = app.game.catalog
+        completed, medals, coins = app.game.profile.totals(catalog)
+        self._label(f"Пройдено уровней {completed} из {len(catalog.order)}",
+                    -1.05, .39, .061, color=TEAL)
+        for index, medal in enumerate(reversed(tuple(Medal))):
+            x = -.73 + index * .73
+            medal_badge(self.page, medal, x, .135, .12)
+            self._label(f"{medal.label} · {medals[medal]}", x, -.035, .043,
+                        align=TextNode.A_center)
+        self._label(f"Монеты по лучшим результатам · {coins}",
+                    -1.05, -.22, .052, color=GOLD)
+        self._button("Выбор уровня", app.level_select, 0, -.39, 1.75, style="primary")
+        self._button("Рекорды", lambda: app.open(Screen.RECORDS), -.48, -.59, .87)
+        self._button("Главное меню", app.to_main, .49, -.59, .92)
+        if app.game.result is not None and not app.game.result.saved:
+            self._label("Файл рекордов недоступен", -1.05, -.73, .037, color=WARNING)
 
     def _biomes(self, app):
         self._panel("Выбор биома")

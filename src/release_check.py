@@ -71,6 +71,11 @@ def check_packaged_game(directory: Path) -> None:
         game.app._commit(changed)
         _check(game.app.store.load() == changed, "Preferences did not round-trip")
         _check(game.store.load().completed == set(loaded), "Campaign did not round-trip")
+        if game.profile.finished:
+            game.app.victory()
+            _check(game.app.current is Screen.CAMPAIGN_COMPLETE and
+                   {"Выбор уровня", "Рекорды", "Главное меню"} <= game.menus.buttons.keys(),
+                   "Campaign completion menu did not open")
         renderer = game.win.get_gsg().get_driver_renderer()
     finally:
         game.destroy()

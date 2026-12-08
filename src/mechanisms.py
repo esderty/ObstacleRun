@@ -11,6 +11,7 @@ from src.markers import GoalBeacon, _on_marker
 from src.physics import Box
 from src.platforms import Platform
 from src.winter import Icicle, WindZone
+from src.volcano import EscapeSection, Geyser, HeatedDeck
 
 
 STONE = (.41, .43, .38, 1)
@@ -322,6 +323,14 @@ class Mechanisms:
         self.barriers = tuple(Barrier(parent, **item) for item in config.get("barriers", ()))
         self.winds = tuple(WindZone(parent, **item) for item in config.get("winds", ()))
         self.icicles = tuple(Icicle(parent, **item) for item in config.get("icicles", ()))
+        self.rocks = tuple(Icicle(parent, rock=True, **item) for item in config.get("rocks", ()))
+        self.geysers = tuple(Geyser(parent, **item) for item in config.get("geysers", ()))
+        self.heated = tuple(HeatedDeck(platforms[item["platform"]],
+                                      **{key: value for key, value in item.items()
+                                         if key != "platform"})
+                            for item in config.get("heated", ()))
+        self.sections = tuple(EscapeSection(parent, platforms, **item)
+                              for item in config.get("sections", ()))
         self.cycles = (*self.presses, *self.barriers)
         self.drives = {item["id"]: (platforms[item["platform"]],
                                     frozenset(item.get("requires", ())))
@@ -351,10 +360,12 @@ class Mechanisms:
 
     def reset(self):
         self.clock = 0.0
+        self.section = 0
         self.shown_hints = set()
         for item in (*self.bridges.values(), *self.controls, *self.doors, *self.spikes,
                      *self.launchers, *self.conveyors.values(), *self.cycles,
-                     *self.winds, *self.icicles):
+                     *self.winds, *self.icicles, *self.rocks, *self.geysers,
+                     *self.heated, *self.sections):
             item.reset()
         for trap in self.cycles:
             if trap.id in self.controlled:
@@ -365,7 +376,7 @@ class Mechanisms:
     def nearby_lever(self, support, x, y):
         return next((lever for lever in self.levers if lever.in_range(support, x, y)), None)
 
-    def advance(self, dt, body, keys, on_warning=None):
+    def advance(self, dt, body, keys, on_warning=None, support=None):
         self.clock += dt
         power = {}
         for plate in self.plates:
@@ -395,11 +406,13 @@ class Mechanisms:
                 on_warning(trap.center)
         for trap in self.spikes:
             trap.update(self.clock)
-        for weather in (*self.winds, *self.icicles):
+        for weather in (*self.winds, *self.icicles, *self.rocks, *self.geysers):
             old = weather.state
             weather.update(self.clock)
             if on_warning is not None and old != "warning" and weather.state == "warning":
                 on_warning(weather.center)
+        if self.sections:
+            self.sections[self.section].advance(dt, support, power, on_warning)
         if self.launchers:
             boxes = self.solids + tuple(platform.bounds for platform in self.platforms
                                         if platform.bounds is not None)
@@ -408,8 +421,21 @@ class Mechanisms:
 
     def hit(self, body):
         return next((trap for trap in (*self.spikes, *self.launchers, *self.cycles,
-                                      *self.icicles)
+                                      *self.icicles, *self.rocks, *self.geysers,
+                                      *self.heated, *(s.lava for s in self.sections
+                                                      if s.lava is not None))
                      if trap.hits(body)), None)
+
+    def restore_section(self):
+        if self.sections:
+            section = self.sections[self.section]
+            section.reset()
+            for control in self.controls:
+                if section.trigger in control.targets:
+                    control.reset()
+        for deck in self.heated:
+            if deck.section == self.section:
+                deck.reset()
 
     def wind_at(self, body, grounded):
         x = y = 0.0
