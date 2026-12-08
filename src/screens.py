@@ -48,7 +48,7 @@ class Screens:
         self.draft = preferences
         self.menu = menu
         self.stack = [Screen.MAIN]
-        self.settings_audio = False
+        self.settings_tab = "graphics"
         self._shown = None
         self.confirmation: Confirmation | None = None
         self.trial: VideoTrial | None = None
@@ -118,7 +118,7 @@ class Screens:
             native_size = self.display.native and w >= 640 and h >= 480
             video = current if native_size else self.preferences.video
             self.draft = replace(self.preferences, video=video)
-            self.settings_audio = False
+            self.settings_tab = "graphics"
         self.stack.append(screen)
         self._show()
 
@@ -254,11 +254,24 @@ class Screens:
         else:
             self._commit(self.draft)
 
-    def show_audio_settings(self, show: bool) -> None:
-        if show != self.settings_audio:
-            self.settings_audio = show
+    def show_settings_tab(self, tab: str) -> None:
+        if tab != self.settings_tab:
+            self.settings_tab = tab
             self.game.audio.ui("ui_change")
             self._show()
+
+    def show_audio_settings(self, show: bool) -> None:
+        self.show_settings_tab("audio" if show else "graphics")
+
+    def reset_camera_settings(self) -> None:
+        defaults = Preferences()
+        self.draft = replace(
+            self.draft, sensitivity=defaults.sensitivity, invert_y=defaults.invert_y,
+            camera_distance=defaults.camera_distance, camera_mode=defaults.camera_mode,
+            smart_camera=defaults.smart_camera,
+        )
+        self.message = ""
+        self._show()
 
     def preview_audio(self, audio: AudioPreferences) -> None:
         if audio != self.draft.audio:
@@ -344,6 +357,7 @@ class Screens:
         self.game.camera_rig.configure(
             preferences.camera_mode, preferences.sensitivity,
             preferences.invert_y, preferences.camera_distance,
+            preferences.smart_camera,
         )
         self.display.apply_quality(preferences.quality)
         self.display.apply_fps_limit(preferences.fps_limit)

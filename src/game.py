@@ -111,7 +111,7 @@ class ObstacleRun(ShowBase):
         camera_node = self.camera or self.render.attach_new_node("camera-rig")
         finish_y = self.level.finish.platform.origin[1]
         self.camera_rig = CameraRig(
-            camera_node, self.player.position, finish_y,
+            camera_node, self.player.position, finish_y, self.camLens,
         )
         self.occlusion = None
         self.hud = None
@@ -126,7 +126,7 @@ class ObstacleRun(ShowBase):
         self.pressed_keys: set[str] = set()
         self.jump_requested = False
         self._interact_held = False
-        self._mouse_state: tuple[bool, bool] | None = None
+        self._mouse_state: bool | None = None
         self._pointer_center: tuple[int, int] | None = None
         self.clock = ClockObject.get_global_clock()
         display = Display(
@@ -228,6 +228,7 @@ class ObstacleRun(ShowBase):
         self.accept("r", self.app.request_restart)
         self.accept("escape", self.app.escape)
         self.accept("c", self._cycle_camera)
+        self.accept("f", self._center_camera)
         self.accept("wheel_up", self._zoom_camera, [1])
         self.accept("wheel_down", self._zoom_camera, [-1])
 
@@ -288,19 +289,14 @@ class ObstacleRun(ShowBase):
         if not isinstance(self.win, GraphicsWindow):
             return
         focused = self.win.get_properties().get_foreground()
-        capture = focused and self.orbit_mouse
-        hidden = focused and (
-            self.app.current is Screen.PLAYING
-            or (self.app.current is Screen.CELEBRATION
-                and self.camera_rig.mode is not CameraMode.ORBIT)
-        )
-        state = (capture, hidden)
-        if self._mouse_state == state:
+        capture = (focused and self.app.current is Screen.PLAYING
+                   and self.camera_rig.mode.uses_mouse)
+        if self._mouse_state == capture:
             return
-        self._mouse_state = state
+        self._mouse_state = capture
         self._pointer_center = None
         request = WindowProperties()
-        request.set_cursor_hidden(hidden)
+        request.set_cursor_hidden(capture)
         request.set_mouse_mode(WindowProperties.M_confined if capture
                                else WindowProperties.M_absolute)
         self.win.request_properties(request)
@@ -319,7 +315,8 @@ class ObstacleRun(ShowBase):
         platforms = self.level.platforms
         links = course.links or tuple((i, i + 1) for i in range(len(platforms) - 1))
         self.camera_rig.set_route(self.level.finish.platform.origin[1],
-                                  course.layout != "linear", platforms, links)
+                                  course.layout != "linear", platforms, links,
+                                  self.level.dynamic_platforms)
         self._respawn()
         self.camera_rig.reset(self.player.position)
         self.sync_pointer()
@@ -348,6 +345,7 @@ class ObstacleRun(ShowBase):
         if self.app.current is not Screen.PLAYING:
             return
         self.camera_rig.cycle()
+        self._pointer_center = None
         if self.occlusion is not None:
             self.occlusion.reset()
         self.sync_pointer()
@@ -359,8 +357,12 @@ class ObstacleRun(ShowBase):
         if self.app.current is Screen.PLAYING:
             self.camera_rig.zoom(steps)
 
+    def _center_camera(self) -> None:
+        if self._can_move:
+            self.camera_rig.center()
+
     def _sample_pointer(self) -> None:
-        if not self._mouse_state or not self._mouse_state[0]:
+        if not self._mouse_state:
             return
         properties = self.win.get_properties()
         if (not properties.get_foreground()
@@ -370,9 +372,14 @@ class ObstacleRun(ShowBase):
         center = (properties.get_x_size() // 2, properties.get_y_size() // 2)
         pointer = self.win.get_pointer(0)
         if not pointer.get_in_window():
-            self._pointer_center = None
+            # WGL может пометить указатель как внешний между переносом и событием мыши.
+            if self._pointer_center != center and self.win.move_pointer(0, *center):
+                self._pointer_center = center
             return
         dx, dy = pointer.get_x() - center[0], pointer.get_y() - center[1]
+        if not (dx or dy):
+            self._pointer_center = center
+            return
         if self.win.move_pointer(0, *center):
             if self._pointer_center == center:
                 self.camera_rig.drag(dx, dy)

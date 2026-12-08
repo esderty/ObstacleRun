@@ -15,16 +15,20 @@ from src.preferences import Quality, VideoMode
 def build_settings(parent, widgets: Widgets, screens, button) -> None:
     app = screens
     left = -1.08
-    button("Графика и управление", lambda: app.show_audio_settings(False),
-           left, .441, .86,
-           style="standard" if app.settings_audio else "primary", height=.094)
-    button("Звук", lambda: app.show_audio_settings(True),
-           -.16, .441, .35,
-           style="primary" if app.settings_audio else "standard", height=.094)
-    if app.settings_audio:
+    for name, tab, x, width in (
+        ("Графика", "graphics", left, .48),
+        ("Камера", "camera", -.54, .48),
+        ("Звук", "audio", 0., .35),
+    ):
+        button(name, lambda tab=tab: app.show_settings_tab(tab), x, .441, width,
+               style="primary" if app.settings_tab == tab else "standard", height=.094)
+    if app.settings_tab == "audio":
         _build_audio(parent, widgets, app, button)
     else:
-        _build_graphics_and_controls(parent, widgets, app)
+        camera = app.settings_tab == "camera"
+        _build_choices(parent, widgets, app, camera=camera)
+        if camera:
+            button("Сбросить камеру", app.reset_camera_settings, left, -.52, .78, height=.085)
     if app.message:
         widgets.label(parent, app.message, left, -.601, .037, color=WARNING)
     button("Применить", app.apply_settings, left, -.70, .55, style="primary")
@@ -74,7 +78,7 @@ def _build_audio(parent, widgets, app, button):
     widgets.label(parent, note, -1.08, -.527, .039, color=MUTED)
 
 
-def _build_graphics_and_controls(parent, widgets, screens):
+def _build_choices(parent, widgets, screens, *, camera):
     app = screens
     rows = []
 
@@ -99,6 +103,8 @@ def _build_graphics_and_controls(parent, widgets, screens):
     def read(field):
         if field in ("size", "fullscreen"):
             return getattr(app.draft.video, field)
+        if hasattr(app.draft.smart_camera, field):
+            return getattr(app.draft.smart_camera, field)
         return getattr(app.draft, field)
 
     def update(field, value):
@@ -109,6 +115,9 @@ def _build_graphics_and_controls(parent, widgets, screens):
             available = app.display.resolutions(value)
             size = video.size if video.size in available else available[-1]
             app.draft = replace(app.draft, video=VideoMode(size, value))
+        elif hasattr(app.draft.smart_camera, field):
+            smart = replace(app.draft.smart_camera, **{field: value})
+            app.draft = replace(app.draft, smart_camera=smart)
         else:
             app.draft = replace(app.draft, **{field: value})
 
@@ -124,8 +133,35 @@ def _build_graphics_and_controls(parent, widgets, screens):
         return options
 
     left, right = -1.08, 0.085
-    widgets.label(parent, "Графика", left, 0.285, 0.057, color=TEAL)
-    widgets.label(parent, "Управление", right, 0.285, 0.057, color=TEAL)
+    def enabled(value):
+        return "Вкл." if value else "Выкл."
+
+    def percent(value):
+        return f"{value:.0%}"
+
+    if camera:
+        widgets.label(parent, "Управление видом", left, .285, .057, color=TEAL)
+        widgets.label(parent, "Умная камера", right, .285, .057, color=TEAL)
+        row("Вид при старте", "camera_mode", left, .174, lambda: CameraMode,
+            lambda value: value.value)
+        row("Чувствительность", "sensitivity", left, .043,
+            lambda: settings.MOUSE_SENSITIVITIES, lambda value: f"{value:.2f}")
+        row("Инверсия по Y", "invert_y", left, -.088, lambda: (False, True), enabled)
+        row("Расстояние", "camera_distance", left, -.219, lambda: settings.CAMERA_DISTANCES, percent)
+        row("Высота", "height", left, -.350, lambda: settings.CAMERA_HEIGHTS, percent)
+        row("Поле зрения", "fov", right, .174, lambda: settings.CAMERA_FIELDS_OF_VIEW,
+            lambda value: f"{value}°")
+        row("Скорость поворота", "turn_speed", right, .043,
+            lambda: settings.CAMERA_TURN_SPEEDS, percent)
+        row("Возврат через", "return_delay", right, -.088,
+            lambda: settings.CAMERA_RETURN_DELAYS, lambda value: f"{value:g} с")
+        row("Автодистанция", "adaptive", right, -.219, lambda: (False, True), enabled)
+        row("Автоповорот", "auto_turn", right, -.350, lambda: (False, True), enabled)
+        widgets.label(parent, "Высота и поле зрения относятся к умной камере.",
+                      left, -.446, .037, color=MUTED)
+        refresh()
+        return
+
     row("Режим окна", "fullscreen", left, 0.174, lambda: (False, True),
         lambda value: "Полный экран" if value else "Оконный")
     row("Разрешение", "size", left, 0.043, resolution_options,
@@ -136,14 +172,6 @@ def _build_graphics_and_controls(parent, widgets, screens):
         lambda: settings.FPS_LIMITS,
         lambda limit: f"{limit} кадр/с" if limit else "Без лимита")
     row("Качество", "quality", left, -0.350, lambda: Quality,
-        lambda value: value.value)
-    row("Чувствит. мыши", "sensitivity", right, 0.174,
-        lambda: settings.MOUSE_SENSITIVITIES, lambda value: f"{value:.2f}")
-    row("Инверсия по Y", "invert_y", right, 0.043, lambda: (False, True),
-        lambda value: "Вкл." if value else "Выкл.")
-    row("Расстояние", "camera_distance", right, -0.088,
-        lambda: settings.CAMERA_DISTANCES, lambda value: f"{value:.0%}")
-    row("Вид при старте", "camera_mode", right, -0.219, lambda: CameraMode,
         lambda value: value.value)
 
     widgets.label(parent, "Верт. синхронизация действует после перезапуска.",

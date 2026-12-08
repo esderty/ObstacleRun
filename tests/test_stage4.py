@@ -11,7 +11,7 @@ from panda3d.core import ClockObject, TextNode, load_prc_file_data
 from panda3d.core import unload_prc_file
 
 from main import ObstacleRun
-from src.camera import CameraMode
+from src.camera import CameraMode, SmartCameraSettings
 from src.campaign import CampaignProgress
 from src.display import Display, QUALITY_RANGES
 from src.preferences import Preferences, PreferencesStore, Quality, VideoMode
@@ -46,6 +46,27 @@ class SettingsStorageTests(unittest.TestCase):
             invalid["fps_limit"] = 9999
             path.write_text(json.dumps(invalid), encoding="utf-8")
             self.assertEqual(store.load(), defaults)
+
+    def test_old_camera_mode_and_new_options_are_preserved_independently(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            store = PreferencesStore(path)
+            old = replace(Preferences(), camera_mode=CameraMode.ORBIT,
+                          camera_distance=1.2, quality=Quality.LOW)
+            self.assertTrue(store.save(old))
+            stored = json.loads(path.read_text(encoding="utf-8"))
+            stored.pop("smart_camera")
+            path.write_text(json.dumps(stored), encoding="utf-8")
+            self.assertEqual(store.load(), old)
+            stored["smart_camera"] = {"fov": 95, "height": True,
+                                       "return_delay": -2, "auto_turn": False}
+            path.write_text(json.dumps(stored), encoding="utf-8")
+            upgraded = store.load()
+            self.assertEqual(upgraded, replace(old, smart_camera=SmartCameraSettings(
+                fov=95, auto_turn=False,
+            )))
+            self.assertTrue(store.save(upgraded))
+            self.assertEqual(store.load(), upgraded)
 
 
 class MenuTests(unittest.TestCase):
@@ -325,6 +346,39 @@ class MenuTests(unittest.TestCase):
         fake.current_mode.return_value = selected
         self.click("Сохранить")
         self.assertEqual(self.app.store.load().video, selected)
+
+    def test_camera_tab_applies_during_attempt_and_resets_only_camera(self):
+        self.start_game()
+        self.key("escape")
+        self.click("Настройки")
+        self.click("Камера")
+        self.assertIn("Автоповорот", self.texts())
+        self.assertIn("Вид при старте", self.texts())
+        change = SmartCameraSettings(height=1.30, fov=85, turn_speed=.75,
+                                     return_delay=4., adaptive=False, auto_turn=False)
+        self.app.draft = replace(self.app.draft, quality=Quality.HIGH, smart_camera=change)
+        self.click("Применить")
+        self.assertEqual(self.game.camera_rig.smart, change)
+        self.assertAlmostEqual(self.game.camLens.get_hfov(), 85)
+        self.assertEqual(self.app.store.load().smart_camera, change)
+        self.click("Сбросить камеру")
+        self.assertIs(self.app.draft.quality, Quality.HIGH)
+        self.assertEqual(self.app.draft.smart_camera, SmartCameraSettings())
+        self.assertEqual(self.app.store.load().smart_camera, change)
+        self.click("Применить")
+        self.assertAlmostEqual(self.game.camLens.get_hfov(), 76)
+        self.click("Назад")
+        self.key("escape")
+        rig = self.game.camera_rig
+        rig.drag(180, 15)
+        self.frames(5)
+        self.assertIsNotNone(rig._manual)
+        self.game._begin_death(falling=True)
+        self.frames(60)
+        self.assertIsNone(self.game.death)
+        self.assertIs(self.game.player.support, self.game.level.start)
+        self.assertIsNone(rig._manual)
+        self.assertIs(rig.mode, CameraMode.FOLLOW)
 
     def test_unavailable_saved_mode_preserves_camera_settings(self):
         fake = Mock(spec=Display)

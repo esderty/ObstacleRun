@@ -162,8 +162,10 @@ class HUD:
             label.setText(text)
 
     def _set_camera(self, mode: CameraMode) -> None:
-        if mode is CameraMode.ORBIT:
-            helper = "Вращение · Мышь · Колесо"
+        if mode is CameraMode.FOLLOW:
+            helper = "Умная камера · Мышь · F для центрирования"
+        elif mode is CameraMode.ORBIT:
+            helper = "Свободная камера · Мышь · Колесо"
         elif mode is CameraMode.OVERVIEW:
             helper = "Обзор · Прохождение приостановлено"
         else:

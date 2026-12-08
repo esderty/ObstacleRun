@@ -6,7 +6,7 @@ from enum import Enum
 from pathlib import Path
 
 from src import settings
-from src.camera import CameraMode
+from src.camera import CameraMode, SmartCameraSettings
 from src.storage import write_json
 
 
@@ -57,6 +57,27 @@ class Preferences:
     camera_distance: float = 1.0
     camera_mode: CameraMode = CameraMode.FOLLOW
     audio: AudioPreferences = AudioPreferences()
+    smart_camera: SmartCameraSettings = SmartCameraSettings()
+
+
+def _read_smart_camera(data) -> SmartCameraSettings:
+    if not isinstance(data, dict):
+        return SmartCameraSettings()
+    fields = {
+        "height": settings.CAMERA_HEIGHTS,
+        "fov": settings.CAMERA_FIELDS_OF_VIEW,
+        "turn_speed": settings.CAMERA_TURN_SPEEDS,
+        "return_delay": settings.CAMERA_RETURN_DELAYS,
+    }
+    valid = {}
+    for field, options in fields.items():
+        value = data.get(field)
+        if type(value) in (float, int) and value in options:
+            valid[field] = options[options.index(value)]
+    for field in ("adaptive", "auto_turn"):
+        if type(data.get(field)) is bool:
+            valid[field] = data[field]
+    return SmartCameraSettings(**valid)
 
 
 class PreferencesStore:
@@ -91,6 +112,7 @@ class PreferencesStore:
                 Quality[data["quality"]], sensitivity, invert, distance,
                 CameraMode[data["camera_mode"]],
                 AudioPreferences.from_json(data.get("audio")),
+                _read_smart_camera(data.get("smart_camera")),
             )
         except (OSError, ValueError, TypeError, KeyError, RecursionError):
             return Preferences()
@@ -108,4 +130,5 @@ class PreferencesStore:
             "camera_distance": preferences.camera_distance,
             "camera_mode": preferences.camera_mode.name,
             "audio": asdict(preferences.audio),
+            "smart_camera": asdict(preferences.smart_camera),
         })

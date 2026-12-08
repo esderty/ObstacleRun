@@ -234,6 +234,8 @@ class CampaignTests(unittest.TestCase):
     def test_level_switch_lifecycle_camera_and_restart(self):
         game = self.game
         task_names = sorted(task.get_name() for task in game.task_mgr.getTasks())
+        events = set(game.get_all_accepting())
+        self.assertIn("f", events)
         old_count = len(game.audio.emitters)
         for level in ("islands-2", "islands-3", "islands-1"):
             old_root = game.level.root
@@ -243,6 +245,7 @@ class CampaignTests(unittest.TestCase):
             self.assertEqual(game.render.find_all_matches("level").get_num_paths(), 1)
             self.assertEqual(task_names, sorted(task.get_name() for task in
                                                 game.task_mgr.getTasks()))
+            self.assertEqual(set(game.get_all_accepting()), events)
             self.assertTrue(all(source not in game.audio.emitters for source in emitters))
             for mode in CameraMode:
                 self.assertEqual(game.camera_rig.mode, mode)

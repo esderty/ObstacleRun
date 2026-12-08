@@ -57,6 +57,8 @@ def check_packaged_game(directory: Path) -> None:
             _check(len(game.level.platforms) == len(course.platforms),
                    f"Platform count differs from the configuration: {key}")
             game.task_mgr.step()
+            _check(game.camLens.get_hfov() == settings.SMART_CAMERA_FOV,
+                   f"Default smart camera FOV did not apply: {key}")
             loaded.append(key)
             game.progress.elapsed = 60.0
             _check(game.store.record(game.profile, course, game.progress).saved,
@@ -67,9 +69,11 @@ def check_packaged_game(directory: Path) -> None:
             game.task_mgr.step()
         _check(game.progress.falls == 1 and game.death is None, "Respawn did not complete")
         _check(game.player.support is game.level.start, "Player did not return to spawn")
-        changed = replace(game.app.preferences, fps_limit=60)
+        smart = replace(game.app.preferences.smart_camera, fov=85, return_delay=4.)
+        changed = replace(game.app.preferences, fps_limit=60, smart_camera=smart)
         game.app._commit(changed)
         _check(game.app.store.load() == changed, "Preferences did not round-trip")
+        _check(game.camLens.get_hfov() == 85, "Smart camera settings did not apply")
         _check(game.store.load().completed == set(loaded), "Campaign did not round-trip")
         if game.profile.finished:
             game.app.victory()

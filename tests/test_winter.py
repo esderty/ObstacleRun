@@ -278,6 +278,8 @@ class WinterRuns(unittest.TestCase):
         d.cross("ABice", "ABsnow", "B")
         for name in ("BC1", "BC2", "C"):
             d.ice_hop(name)
+        d.cross("C")
+        d.wait(lambda: abs(self.game.camera_rig.movement(0, 1)[0]) < .06)
         d.cross("CDnorth", "CDturn1", "CDwest", "CDturn2", "CDexit", "D")
         for name in ("DE1", "DE2", "DE3", "DE4", "E"):
             d.ice_hop(name)
