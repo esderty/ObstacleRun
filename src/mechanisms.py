@@ -10,6 +10,7 @@ from src.geometry import make_block, make_disc, make_faceted, occluding
 from src.markers import GoalBeacon, _on_marker
 from src.physics import Box
 from src.platforms import Platform
+from src.winter import Icicle, WindZone
 
 
 STONE = (.41, .43, .38, 1)
@@ -319,6 +320,8 @@ class Mechanisms:
                           for item in config.get("conveyors", ())}
         self.presses = tuple(Press(parent, **item) for item in config.get("presses", ()))
         self.barriers = tuple(Barrier(parent, **item) for item in config.get("barriers", ()))
+        self.winds = tuple(WindZone(parent, **item) for item in config.get("winds", ()))
+        self.icicles = tuple(Icicle(parent, **item) for item in config.get("icicles", ()))
         self.cycles = (*self.presses, *self.barriers)
         self.drives = {item["id"]: (platforms[item["platform"]],
                                     frozenset(item.get("requires", ())))
@@ -350,7 +353,8 @@ class Mechanisms:
         self.clock = 0.0
         self.shown_hints = set()
         for item in (*self.bridges.values(), *self.controls, *self.doors, *self.spikes,
-                     *self.launchers, *self.conveyors.values(), *self.cycles):
+                     *self.launchers, *self.conveyors.values(), *self.cycles,
+                     *self.winds, *self.icicles):
             item.reset()
         for trap in self.cycles:
             if trap.id in self.controlled:
@@ -391,6 +395,11 @@ class Mechanisms:
                 on_warning(trap.center)
         for trap in self.spikes:
             trap.update(self.clock)
+        for weather in (*self.winds, *self.icicles):
+            old = weather.state
+            weather.update(self.clock)
+            if on_warning is not None and old != "warning" and weather.state == "warning":
+                on_warning(weather.center)
         if self.launchers:
             boxes = self.solids + tuple(platform.bounds for platform in self.platforms
                                         if platform.bounds is not None)
@@ -398,5 +407,14 @@ class Mechanisms:
                 launcher.update(dt, boxes)
 
     def hit(self, body):
-        return next((trap for trap in (*self.spikes, *self.launchers, *self.cycles)
+        return next((trap for trap in (*self.spikes, *self.launchers, *self.cycles,
+                                      *self.icicles)
                      if trap.hits(body)), None)
+
+    def wind_at(self, body, grounded):
+        x = y = 0.0
+        for wind in self.winds:
+            dx, dy = wind.force(body, grounded)
+            x += dx
+            y += dy
+        return x, y

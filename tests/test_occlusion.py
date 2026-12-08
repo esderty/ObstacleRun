@@ -37,6 +37,18 @@ class OcclusionTests(unittest.TestCase):
         for _ in range(n):
             fade.update(self.camera, self.lens, self.player, support, 1 / 120)
 
+    def test_probes_resume_after_player_moves_behind_or_onto_camera(self):
+        body = self.part("body", (0, 4, 1), (2, .4, 3))
+        fade = self.system()
+        self.player = Point3(0, -8, 0)
+        self.tick(fade, 12)
+        self.player = Point3(0, 0, self.camera.get_z() - .83)
+        self.tick(fade, 12)
+        self.player = Point3(0, 8, 0)
+        self.tick(fade, 32)
+        self.assertAlmostEqual(body.get_color_scale().w, settings.OCCLUSION_ALPHA,
+                               delta=.002)
+
     def test_multiple_hits_and_exact_state_restoration(self):
         first = self.part("first", (0, 4, 1), (2, .4, 3))
         second = self.part("second", (0, 6, 1), (2, .4, 3))

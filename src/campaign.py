@@ -43,6 +43,8 @@ class Course:
     revision: int = 1
     landmarks: dict = field(default_factory=dict)
     tower: tuple = ()
+    surfaces: dict = field(default_factory=dict)
+    fragile: dict = field(default_factory=dict)
 
     @property
     def record_key(self) -> str:
@@ -60,7 +62,7 @@ class Course:
                     "falling", "checkpoints", "beams", "pendulums"):
             data[key] = tuple(tuple(row) if isinstance(row, list) else row
                               for row in data.get(key, ()))
-        for key in ("moving", "pads"):
+        for key in ("moving", "pads", "surfaces", "fragile"):
             data[key] = {int(index): opts
                          for index, opts in data.get(key, {}).items()}
         for key in ("beams", "pendulums"):
@@ -85,6 +87,7 @@ class Course:
         targets = {item["id"] for item in endpoints}
         seats = [i for orbit in orbits for i in orbit["platforms"]]
         refs = [*self.moving, *self.falling, *self.pads, *self.landmarks.values(),
+                *self.surfaces, *self.fragile,
                 self.spawn["platform"],
                 self.finish["platform"], *(row[0] for row in self.beams),
                 *(row[0] for row in self.pendulums), *(row[0] for row in self.coins),
@@ -131,6 +134,26 @@ class Course:
                        for family, length in ((presses, 5), (barriers, 3)) for item in family)
                 or len(bridge_indices) != len(bridges)
                 or bridge_indices.intersection((*self.moving, *self.falling))
+                or set(self.fragile).intersection((*self.moving, *self.falling,
+                                                  *bridge_indices, *seats))
+                or any(len(surface) != 4 or surface[0] not in ("ice", "snow")
+                       or not 0 < surface[1] <= 1 or min(surface[2:]) <= 0
+                       for surface in self.surfaces.values())
+                or any(len(timing) != 2 or min(timing) <= 0
+                       or self.surfaces.get(index, ("",))[0] != "ice"
+                       for index, timing in self.fragile.items())
+                or any(len(item["direction"]) != 2 or not any(item["direction"])
+                       or min(*item["size"], item["strength"]) <= 0
+                       or item.get("period", 0) < 0
+                       or (item.get("period", 0) and
+                           not 0 < item.get("duration", 0) <=
+                           item["period"] - item.get("warning", 0))
+                       or item.get("warning", 0) < 0
+                       or not (item.get("ground", True) or item.get("air", True))
+                       for item in self.mechanisms.get("winds", ()))
+                or any(min(*item["size"], item["safe"], item["warning"],
+                           item.get("height", 4.2), item.get("gravity", 18)) <= 0
+                       for item in self.mechanisms.get("icicles", ()))
                 or self.spawn["platform"] in bridge_indices
                 or any((row if isinstance(row, int) else row[0]) in bridge_indices
                        for row in self.checkpoints)

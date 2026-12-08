@@ -56,7 +56,14 @@
   {
     "id": "ice",
     "name": "Ледяные вершины",
-    "levels": []
+    "levels": ["ice-1", "ice-2", "ice-3"],
+    "style": {
+      "terrain": "winter",
+      "scenery_seed": 63491,
+      "sky_color": [0.59, 0.75, 0.86, 1],
+      "sun_color": [0.66, 0.66, 0.61, 1],
+      "ambient_color": [0.60, 0.67, 0.74, 1]
+    }
   },
   {
     "id": "fire",

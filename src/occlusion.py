@@ -105,7 +105,7 @@ class CameraOcclusion:
             node.add_solid(segment)
             path = self.root.attach_new_node(node)
             self.traverser.add_collider(path, self.queue)
-            self.rays.append(segment)
+            self.rays.append(node)
         self.parts = {}
         self.moving = []
         cells = {}
@@ -197,9 +197,19 @@ class CameraOcclusion:
             near, far = Point3(), Point3()
             lens.extrude(Point2(x, z), near, far)
             targets.append(matrix.xform_point(far * (foreground / far.y)))
-        for ray, target in zip(self.rays, targets):
-            ray.set_point_a(eye)
-            ray.set_point_b(target)
+        for node, target in zip(self.rays, targets):
+            # При резком переносе персонаж может оказаться позади ещё догоняющей камеры.
+            if target.almost_equal(eye, 1e-6):
+                node.set_from_collide_mask(BitMask32.all_off())
+                continue
+            if not node.get_from_collide_mask():
+                node.set_from_collide_mask(PROBE_MASK)
+            ray = node.modify_solid(0)
+            if eye == ray.get_point_b():
+                node.set_solid(0, CollisionSegment(eye, target))
+            else:
+                ray.set_point_a(eye)
+                ray.set_point_b(target)
         for part in self.moving:
             part.proxy.set_mat(part.visual.get_mat(self.scene))
         self.traverser.traverse(self.root)

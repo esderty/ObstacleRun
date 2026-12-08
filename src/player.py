@@ -1,13 +1,13 @@
 """Управление персонажем, прыжок и процедурная модель."""
 
-from math import atan2, degrees, hypot
+from math import atan2, degrees, exp, hypot
 
 from panda3d.core import NodePath, Point3
 
 from src import settings
 from src.character import Traveller
 from src.pads import ActionPad, PadKind
-from src.physics import PLAYER_BOUNDS, Box, move_on_axis
+from src.physics import PLAYER_BOUNDS, Box, approach_velocity, move_on_axis
 from src.platforms import Platform
 
 
@@ -41,6 +41,9 @@ class Player:
         self._visual_distance = 0.0
         self._landed = False
         self.jumped = False
+        self.horizontal_velocity = (0.0, 0.0)
+        self.wind_velocity = (0.0, 0.0)
+        self.icy_flight = False
         self.traveller.reset()
         self.root.set_pos(*self._position)
 
@@ -49,6 +52,7 @@ class Player:
         platforms: tuple[Platform, ...],
         solids: tuple[Box, ...] = (),
         ground_velocity: tuple[float, float] = (0.0, 0.0),
+        wind: tuple[float, float] = (0.0, 0.0),
     ) -> bool:
         """Выполняет физический подшаг и сообщает о зажатии настилом."""
         self.jumped = False
@@ -66,15 +70,16 @@ class Player:
                 if velocity:
                     move_on_axis(self._position, axis, velocity * dt, colliders)
 
-        dx, dy = movement
-        length = hypot(dx, dy)
         x_before, y_before, _ = self._position
-        if length:
-            boosted_time = min(dt, self.boost_remaining)
-            travel_time = dt + boosted_time * (settings.BOOST_FACTOR - 1.0)
-            distance = settings.MOVE_SPEED * travel_time / length
-            move_on_axis(self._position, 0, dx * distance, colliders)
-            move_on_axis(self._position, 1, dy * distance, colliders)
+        velocity = self._traction_velocity(dt, movement, jump)
+        for axis, speed in enumerate(velocity):
+            move_on_axis(self._position, axis, speed * dt, colliders)
+        self.horizontal_velocity = ((self._position[0] - x_before) / dt,
+                                    (self._position[1] - y_before) / dt)
+        move_x = self._position[0] - x_before
+        move_y = self._position[1] - y_before
+        if any(wind) or any(self.wind_velocity):
+            self._apply_wind(dt, wind, colliders)
         self.boost_remaining = max(0.0, self.boost_remaining - dt)
 
         if jump and self.grounded:
@@ -93,8 +98,6 @@ class Player:
             self.vertical_speed = 0.0
 
         self.root.set_pos(*self._position)
-        move_x = self._position[0] - x_before
-        move_y = self._position[1] - y_before
         moved = hypot(move_x, move_y)
         if moved > 1e-6:
             self.heading = degrees(atan2(-move_x, move_y))
@@ -102,6 +105,36 @@ class Player:
             self._visual_distance += moved
         self._landed |= not was_grounded and self.grounded
         return False
+
+    def _traction_velocity(self, dt, movement, jump):
+        length = hypot(*movement)
+        boost = min(dt, self.boost_remaining) / dt * (settings.BOOST_FACTOR - 1.0)
+        speed = settings.MOVE_SPEED * (1 + boost)
+        direction = tuple(value / length for value in movement) if length else (0., 0.)
+        surface = self.support.traction if self.grounded else None
+        if self.grounded:
+            self.icy_flight = surface is not None and surface.kind == "ice"
+        if surface is not None and (not jump or self.icy_flight):
+            target = tuple(value * speed * surface.speed for value in direction)
+            rate = surface.acceleration if length else surface.braking
+            return approach_velocity(self.horizontal_velocity, target, rate * dt)
+        target = tuple(value * speed for value in direction)
+        if self.icy_flight:
+            return approach_velocity(self.horizontal_velocity, target,
+                                     settings.ICE_AIR_ACCELERATION * dt)
+        return target
+
+    def _apply_wind(self, dt, acceleration, colliders):
+        drag = settings.WIND_DRAG if any(acceleration) else settings.WIND_RELEASE_DRAG
+        decay = exp(-dt * drag)
+        drift = [v * decay + a * (1 - decay) / drag
+                 for v, a in zip(self.wind_velocity, acceleration)]
+        factor = min(1.0, settings.WIND_SPEED_LIMIT / max(hypot(*drift), 1e-8))
+        for axis, value in enumerate(drift):
+            drift[axis] = value * factor if abs(value * factor) > .001 else 0.0
+            if move_on_axis(self._position, axis, drift[axis] * dt, colliders):
+                drift[axis] = 0.0
+        self.wind_velocity = tuple(drift)
 
     def apply_pad(self, pad: ActionPad | None) -> bool:
         if pad is self._pad_contact:

@@ -548,7 +548,10 @@ class ObstacleRun(ShowBase):
             self._advance_death(dt)
             return True
         solids = mechanisms.solids if mechanisms is not None else ()
-        blocked = self.player.step(dt, movement, jump, self.level.platforms, solids, surface)
+        wind = (mechanisms.wind_at(self.player.bounds, self.player.grounded and not jump)
+                if mechanisms is not None else (0, 0))
+        blocked = self.player.step(dt, movement, jump, self.level.platforms,
+                                   solids, surface, wind)
         if self.player.jumped:
             self.audio.play("jump")
         body = self.player.bounds

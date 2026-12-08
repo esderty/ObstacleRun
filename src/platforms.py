@@ -10,6 +10,7 @@ from src.environment import grass_surface, island_foundation, platform_details
 from src.environment import route_palette
 from src.geometry import MATTE, make_block, make_mesh
 from src.lighting import SHADOW_MASK
+from src.winter import DEEP_ICE, WARNING as ICE_WARNING
 from src.physics import Box
 
 
@@ -24,6 +25,7 @@ DECK_DEPTH = 0.42
 
 class Platform:
     motion_axis = 0
+    traction = None
 
     def __init__(
         self, parent: NodePath, index: int,
@@ -192,17 +194,22 @@ class MovingPlatform(Platform):
 class FallingPlatform(Platform):
     motion_axis = 2
 
-    def __init__(self, parent, index, origin, size, **style) -> None:
-        super().__init__(parent, index, origin, size, AMBER, **style)
+    def __init__(self, parent, index, origin, size, *, break_after=settings.FALL_WARNING,
+                 recovery=settings.PLATFORM_RECOVERY, ice=False, **style) -> None:
+        self.break_after, self.recovery, self.ice = break_after, recovery, ice
+        self.ready_color = (.44, .72, .85, 1) if ice else AMBER
+        super().__init__(parent, index, origin, size, self.ready_color, **style)
         self.state = "ready"
         self.elapsed = 0.0
         self.cracks = self._mark_cracks()
+        if ice:
+            self.cracks.hide()
 
     def _mark_cracks(self):
         width, length = self.size
         cracks = LineSegs("fractured-tiles")
         cracks.set_thickness(1.7)
-        cracks.set_color(.34, .19, .13, 1)
+        cracks.set_color(*(DEEP_ICE if self.ice else (.34, .19, .13, 1)))
         for x in (-width * .20, width * .18):
             cracks.move_to(x, -length * .40, .012)
             for dx, y in ((.09, -.24), (-.13, -.09), (.13, .12),
@@ -219,12 +226,17 @@ class FallingPlatform(Platform):
         glow = 1.0
         if self.state == "warning":
             glow += .85 * abs(sin(self.elapsed * tau * 3))
+        if self.ice:
+            strong = self.state != "warning" or self.elapsed >= self.break_after * .5
+            self.cracks.set_color(*(ICE_WARNING if strong else DEEP_ICE))
+            return
         self.cracks.set_color_scale(glow, glow * .89, glow * .67, 1)
 
     def arm(self) -> bool:
         if self.state == "ready":
             self.state = "warning"
-            self.deck.set_color(*WARNING)
+            self.deck.set_color(*(self.ready_color if self.ice else WARNING))
+            self.cracks.show()
             return True
         return False
 
@@ -235,11 +247,13 @@ class FallingPlatform(Platform):
         self.elapsed += dt
         if self.state == "warning":
             pulse = int(self.elapsed * 8) % 2 == 0
-            self.deck.set_color(*(WARNING if pulse else AMBER))
-            if self.elapsed >= settings.FALL_WARNING:
+            strong = not self.ice or self.elapsed >= self.break_after * .5
+            warning_color = ICE_WARNING if self.ice else WARNING
+            self.deck.set_color(*(warning_color if pulse and strong else self.ready_color))
+            if self.elapsed >= self.break_after:
                 self.state = "falling"
-                self.elapsed -= settings.FALL_WARNING
-                self.deck.set_color(*WARNING)
+                self.elapsed -= self.break_after
+                self.deck.set_color(*warning_color)
         elif self.state == "falling":
             distance = settings.FALL_ACCELERATION * self.elapsed ** 2 / 2
             if distance < settings.FALL_DISTANCE:
@@ -249,13 +263,15 @@ class FallingPlatform(Platform):
                 self.bounds = None
                 self.state = "hidden"
                 self.elapsed = 0.0
-        elif self.elapsed >= settings.PLATFORM_RECOVERY:
+        elif self.elapsed >= self.recovery:
             # Не восстанавливаем настил внутри пролетающего персонажа.
             if not self.home_bounds.overlaps(player_bounds):
                 self.reset()
 
     def reset(self) -> None:
         super().reset()
-        self.deck.set_color(*AMBER)
+        self.deck.set_color(*self.ready_color)
+        if self.ice:
+            self.cracks.hide()
         self.state = "ready"
         self.elapsed = 0.0

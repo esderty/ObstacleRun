@@ -12,6 +12,7 @@ from panda3d.core import (
 from src import settings
 from src.geometry import MATTE, make_block, make_faceted, make_mesh, occluding
 from src.preferences import Quality
+from src.winter import DEEP_ICE, FIR, ICE, ROCK, SNOW, frozen_fir, frozen_waterfall
 
 
 SUN_VECTOR = Vec3(-0.49, 0.69, 0.54).normalized()
@@ -47,6 +48,7 @@ RUINS_PALETTE = Palette((.44, .52, .32, 1), (.34, .36, .34, 1),
 FACTORY_PALETTE = Palette((.25, .31, .33, 1), (.30, .29, .28, 1),
                           (.286, .329, .365, 1), (.32, .39, .36, 1),
                           (.68, .52, .30, 1))
+WINTER_PALETTE = Palette(SNOW, DEEP_ICE, ROCK, FIR, ICE)
 
 
 def route_palette(index: int) -> Palette:
@@ -213,6 +215,7 @@ class Environment:
         self.quality = Quality.MEDIUM
         self.ruins = style.get("terrain") == "ruins"
         self.factory = style.get("terrain") == "factory"
+        self.winter = style.get("terrain") == "winter"
         rng = Random(style.get("scenery_seed", settings.SCENERY_SEED))
         if layout != "linear":
             self._outside_route(rng)
@@ -258,7 +261,8 @@ class Environment:
         node = self.root.attach_new_node("wild-island")
         node.set_pos(*position)
         node.set_h(rng.uniform(-30, 30))
-        palette = (FACTORY_PALETTE if self.factory else RUINS_PALETTE if self.ruins else
+        palette = (WINTER_PALETTE if self.winter else FACTORY_PALETTE if self.factory
+                   else RUINS_PALETTE if self.ruins else
                    PALETTES[min(3, max(0, int(position[1] // 70)))])
         body = node.attach_new_node("island-rock")
         body.set_tag("camera-fade", "")
@@ -269,7 +273,10 @@ class Environment:
         scenery.set_tag("camera-fade", "")
         for x, y in ((-0.21, 0.09), (0.05, 0.18), (0.21, -0.14)):
             tree_height = rng.uniform(.19, .30) * width
-            _tree(extras, x * width, y * width, tree_height, palette, rng)
+            if self.winter:
+                frozen_fir(extras, x * width, y * width, tree_height)
+            else:
+                _tree(extras, x * width, y * width, tree_height, palette, rng)
         for side in (-1, 1):
             make_faceted(scenery, "ledge", (side * width * .48, .3, -.65),
                          (width * .22, width * .29, width * .20),
@@ -281,7 +288,10 @@ class Environment:
         body.flatten_strong()
         scenery.flatten_strong()
         if index % 5 == 0 or index == 1:
-            self._waterfall(extras, width)
+            if self.winter:
+                frozen_waterfall(extras, width)
+            else:
+                self._waterfall(extras, width)
         self.groups.append((node, extras, width >= 10 or index % 2 == 0))
 
     def _waterfall(self, parent, width):

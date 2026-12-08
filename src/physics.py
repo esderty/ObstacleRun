@@ -1,8 +1,25 @@
 """Проверки столкновений игрока, настилов и опасных объектов."""
 
 from dataclasses import dataclass
+from math import hypot
 
 from src import settings
+
+
+@dataclass(frozen=True)
+class Traction:
+    kind: str
+    speed: float
+    acceleration: float
+    braking: float
+
+
+def approach_velocity(current, target, step):
+    dx, dy = target[0] - current[0], target[1] - current[1]
+    distance = hypot(dx, dy)
+    if distance <= step:
+        return target
+    return current[0] + dx * step / distance, current[1] + dy * step / distance
 
 
 @dataclass(frozen=True)

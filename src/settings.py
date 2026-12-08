@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 WINDOW_TITLE = "Obstacle Run"
-VERSION = "0.9.2.2"
+VERSION = "0.9.3"
 ASSET_DIRECTORY = (
     Path(sys.executable).parent if getattr(sys, "frozen", False)
     else Path(__file__).resolve().parents[1]
@@ -25,6 +25,10 @@ AUDIO_PAUSE_GAIN = 0.42
 AUDIO_FALL_HEIGHT = -1.5
 
 MOVE_SPEED = 5.7
+ICE_AIR_ACCELERATION = 30.0
+WIND_DRAG = 3.0
+WIND_RELEASE_DRAG = 6.0
+WIND_SPEED_LIMIT = 1.65
 STEP_LENGTH = 1.24
 DEATH_VANISH_TIME = 0.56
 DEATH_TRANSITION_TIME = 0.88

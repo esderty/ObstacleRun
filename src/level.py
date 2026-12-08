@@ -4,7 +4,7 @@ from panda3d.core import NodePath, Vec3
 
 from src.campaign import Biome, Course
 from src.collectibles import Coin
-from src.environment import Environment, FACTORY_PALETTE, RUINS_PALETTE
+from src.environment import Environment, FACTORY_PALETTE, RUINS_PALETTE, WINTER_PALETTE
 from src.factory import ControlledLift, OrbitalPlatform, decorate_factory
 from src.geometry import make_block, make_mesh
 from src.lighting import SHADOW_MASK
@@ -12,10 +12,11 @@ from src.markers import Checkpoint, FinishGate, GoalBeacon, ReturnPortal
 from src.mechanisms import Bridge, Key, Mechanisms
 from src.obstacles import Pendulum, RotatingBeam
 from src.pads import ActionPad, PadKind
-from src.physics import Box
+from src.physics import Box, Traction
 from src.platforms import TRIM, FallingPlatform, MovingPlatform
 from src.platforms import Platform
 from src.ruins import build_tower, decorate_ruins
+from src.winter import ICE, SNOW, decorate_winter
 
 
 class Level:
@@ -24,6 +25,7 @@ class Level:
         self.root = parent.attach_new_node("level")
         self.ruins = biome.style.get("terrain") == "ruins"
         self.factory = biome.style.get("terrain") == "factory"
+        self.winter = biome.style.get("terrain") == "winter"
         self.orbits = course.mechanisms.get("orbits", ())
         self.orbital_decks = {
             index: (orbit, orbit.get("phase", 0) + slot * 360 / len(orbit["platforms"]))
@@ -36,6 +38,11 @@ class Level:
             self._build_platform(index, x, y, width, length, top)
             for index, (x, y, width, length, top) in enumerate(course.platforms)
         )
+        for index, surface in course.surfaces.items():
+            platform = self.platforms[index]
+            platform.traction = Traction(*surface)
+            if index not in course.fragile:
+                platform.deck.set_color(*(ICE if surface[0] == "ice" else SNOW))
         self.dynamic_platforms = tuple(
             platform for platform in self.platforms
             if isinstance(platform, (MovingPlatform, FallingPlatform, OrbitalPlatform))
@@ -95,6 +102,12 @@ class Level:
                              self.root, self.orbits, course.tower)
         elif course.tower:
             build_tower(self.root, *course.tower)
+        if self.winter:
+            landmarks = {course.spawn["platform"], course.finish["platform"],
+                         *(point if isinstance(point, int) else point[0]
+                           for point in course.checkpoints)}
+            for index in landmarks:
+                decorate_winter(self.platforms[index], index)
 
     def close(self) -> None:
         if self.mechanisms is not None:
@@ -151,6 +164,9 @@ class Level:
             coin.animate(self.coin_time)
 
     def animate_details(self, dt: float) -> None:
+        if self.mechanisms is not None:
+            for wind in self.mechanisms.winds:
+                wind.animate(self.mechanisms.clock)
         for platform in self.dynamic_platforms:
             platform.animate()
         for pad in self.pads.values():
@@ -198,7 +214,12 @@ class Level:
     ) -> Platform:
         position, size = (x, y, top), (width, length)
         palette = FACTORY_PALETTE if self.factory else RUINS_PALETTE if self.ruins else None
-        style = {"palette": palette, "plants": not self.factory}
+        style = {"palette": WINTER_PALETTE if self.winter else palette,
+                 "plants": not (self.factory or self.winter)}
+        if index in self.course.fragile:
+            warning, recovery = self.course.fragile[index]
+            return FallingPlatform(self.root, index, position, size, ice=True,
+                                   break_after=warning, recovery=recovery, **style)
         if index in self.bridges:
             return Bridge(self.root, index, position, size,
                           warning=self.bridges[index].get("warning", .9),
