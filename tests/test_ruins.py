@@ -19,6 +19,21 @@ from test_campaign import RouteDriver
 
 
 class MechanismTests(unittest.TestCase):
+    def test_fast_projectiles_sweep_between_low_frame_rate_samples(self):
+        root = NodePath("swept-projectile")
+        player = PLAYER_BOUNDS.translated((0, 0, 0))
+        launcher = Launcher(root, origin=(-.9, 0, .8), direction=(1, 0, 0),
+                            period=1.5882, speed=14.4, range=6.7, warning=.77)
+        launcher.update(launcher.period, ())
+        launcher.update(1 / 8, ())
+        self.assertTrue(launcher.hits(player))
+        self.assertGreater(launcher.shots[0].position.x, .7)
+        for _ in range(90):
+            launcher.update(1 / 8, ())
+            self.assertLessEqual(len(launcher.shots), 4)
+        launcher.reset()
+        self.assertEqual(root.find_all_matches("**/magic-shot").get_num_paths(), 0)
+
     def test_door_waits_for_player_and_traps_respect_warning_and_walls(self):
         root = NodePath("mechanisms")
         doorway = Box.centered((0, 0, .8), (.6, .6, 1.4))

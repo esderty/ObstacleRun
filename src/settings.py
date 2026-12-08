@@ -4,11 +4,12 @@ import sys
 from pathlib import Path
 
 WINDOW_TITLE = "Obstacle Run"
-VERSION = "0.9.3"
-ASSET_DIRECTORY = (
-    Path(sys.executable).parent if getattr(sys, "frozen", False)
+VERSION = "0.9.3.1"
+PROJECT_DIRECTORY = (
+    Path(sys.executable).resolve().parent if getattr(sys, "frozen", False)
     else Path(__file__).resolve().parents[1]
-) / "assets"
+)
+ASSET_DIRECTORY = PROJECT_DIRECTORY / "assets"
 WINDOW_SIZE = (1280, 720)
 SKY_COLOR = (0.66, 0.82, 0.89, 1.0)
 SCENERY_SEED = 30905

@@ -297,7 +297,7 @@ class WinterRuns(unittest.TestCase):
     def test_two_keyboard_routes_through_each_field(self):
         paths = (
             ("B3 C2 D2 E2 E3", "A2 B2 C2 C3 D3 E4 F4", "A4 B4 C4 D3 E3 F4 G4"),
-            ("B4 C3 D4 E3", "B4 B5 C5 D4 E4 F4", "B3 C2 D2 E2 F2 G3 G4"),
+            ("B4 C3 D4 E3", "B4 B5 C5 D4 E4 F4", "B3 C2 D1 E2 F2 G3 G4"),
         )
         for choices in paths:
             with self.subTest(choices=choices):

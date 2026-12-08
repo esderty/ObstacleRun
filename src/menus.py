@@ -213,9 +213,16 @@ class Menus:
         game = app.game
         course = game.catalog.courses[app.records_level]
         records = game.profile.records.get(course.record_key, Records())
-        previous = (game.previous_records if course.id == game.catalog.first else
-                    game.profile.records.get(course.id, Records())
-                    if course.revision > 1 else Records())
+        archives = []
+        if course.id == game.catalog.first:
+            archives.append(("Предыдущая редакция трассы", game.previous_records))
+        for revision in range(course.revision - 1, 0, -1):
+            key = course.id if revision == 1 else f"{course.id}@{revision}"
+            old = game.profile.records.get(key)
+            if old is not None:
+                versions = ({1: "0.9.1", 2: "0.9.3"} if course.biome == "ruins"
+                            else {1: "0.9.3"})
+                archives.append((f"Редакция {versions.get(revision, revision)}", old))
         self._label(f"{course.number}. {course.name}", -1.08, .50, .042, color=TEAL)
         self._button("‹", lambda: app.change_records(-1), .73, .517, .13, height=.069)
         self._button("›", lambda: app.change_records(1), .94, .517, .13, height=.069)
@@ -243,19 +250,20 @@ class Menus:
             medal_badge(self.page, medal, x, -0.167, 0.145)
             self._label(medal.label, x, -0.344, 0.043,
                         color=MEDAL_COLORS[medal], align=TextNode.A_center)
-        if previous.completions:
-            title = ("Предыдущая редакция трассы · 0.9.1" if course.revision > 1
-                     else "Предыдущая редакция трассы")
-            self._label(title, -1.08, -.462, .039,
-                        color=TEAL)
-            coin_count = str(previous.most_coins)
-            if course.revision == 1:
+        populated = [(title, old) for title, old in archives if old.completions]
+        for index, (title, old) in enumerate(populated[:2]):
+            time = format_time(old.best_time)
+            coin_count = str(old.most_coins)
+            y = -.46 - .057 * index
+            if course.id == game.catalog.first:
+                self._label(title, -1.08, y, .039, color=TEAL)
+                y -= .057
                 coin_count += f"/{coins}"
-            archive = (f"{format_time(previous.best_time)}  ·  "
-                       f"Монеты {coin_count}  ·  "
-                       f"{previous.best_medal.label}  ·  "
-                       f"Прохождений {previous.completions}")
-            self._label(archive, -1.08, -.519, .040, color=MUTED)
+            else:
+                time = f"{title}  ·  {time}"
+            archive = (f"{time}  ·  Монеты {coin_count}  ·  {old.best_medal.label}  ·  "
+                       f"Прохождений {old.completions}")
+            self._label(archive, -1.08, y, .035, color=MUTED)
         if app.message:
             self._label(app.message, -1.08, -.585, .038, color=WARNING)
         self._button("Назад", app.back, -1.08, -0.675, 0.53)

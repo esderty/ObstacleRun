@@ -1,0 +1,85 @@
+"""Оконная проверка упакованной версии с временным профилем."""
+
+import json
+from dataclasses import replace
+from pathlib import Path
+
+from panda3d.core import ClockObject, TextNode
+
+from src import settings
+from src.audio import EFFECTS, MUSIC
+from src.game import ObstacleRun
+from src.screens import Screen
+
+
+def _check(condition: bool, message: str) -> None:
+    if not condition:
+        raise RuntimeError(message)
+
+
+def check_packaged_game(directory: Path) -> None:
+    directory = directory.resolve()
+    directory.mkdir(exist_ok=False)
+    record_path = directory / "campaign.json"
+    preference_path = directory / "preferences.json"
+    game = ObstacleRun(record_path=record_path, preferences_path=preference_path)
+    try:
+        game.clock.set_mode(ClockObject.M_non_real_time)
+        game.clock.set_dt(1 / 60)
+        game.task_mgr.step()
+        _check(game.app.current is Screen.MAIN, "Main menu did not open")
+        _check(not game.menus.page.is_empty() and not game.menus.page.is_hidden(),
+               "Main menu is invisible")
+        label = TextNode("release-font")
+        label.set_font(game._font)
+        _check(game._font.is_valid() and label.has_exact_character("Л"),
+               "Noto Sans did not render Cyrillic")
+        _check(game.audio.available, "OpenAL is unavailable")
+        _check(set(MUSIC) <= game.audio.music.keys() and set(EFFECTS) <= game.audio.effects.keys(),
+               "Audio resources are incomplete")
+        _check(all(sound.length() > 0 for sound in
+                   (*game.audio.music.values(), *game.audio.effects.values())),
+               "Audio resources contain invalid samples")
+        loaded = []
+        # Проверяем меню выбора и штатный доступ к последующим трассам.
+        for key in game.catalog.order:
+            course = game.catalog.courses[key]
+            old_root = game.level.root
+            game.app._return_to_main()
+            game.app.open(Screen.BIOMES)
+            game.app.choose_biome(course.biome)
+            _check(game.app.current is Screen.LEVELS, f"Biome selection failed: {key}")
+            game.app.play(key)
+            _check(game.app.current is Screen.PLAYING and game.level_id == key,
+                   f"Cannot enter level: {key}")
+            if loaded:
+                _check(old_root.is_empty(), f"Old level was not released: {key}")
+            _check(len(game.level.platforms) == len(course.platforms),
+                   f"Platform count differs from the configuration: {key}")
+            game.task_mgr.step()
+            loaded.append(key)
+            game.progress.elapsed = 60.0
+            _check(game.store.record(game.profile, course, game.progress).saved,
+                   f"Cannot save campaign record: {key}")
+        game.progress.started = True
+        game._begin_death(falling=True)
+        for _ in range(60):
+            game.task_mgr.step()
+        _check(game.progress.falls == 1 and game.death is None, "Respawn did not complete")
+        _check(game.player.support is game.level.start, "Player did not return to spawn")
+        changed = replace(game.app.preferences, fps_limit=60)
+        game.app._commit(changed)
+        _check(game.app.store.load() == changed, "Preferences did not round-trip")
+        _check(game.store.load().completed == set(loaded), "Campaign did not round-trip")
+        renderer = game.win.get_gsg().get_driver_renderer()
+    finally:
+        game.destroy()
+    (directory / "report.json").write_text(json.dumps({
+        "version": settings.VERSION,
+        "levels": loaded,
+        "renderer": renderer,
+        "audio": "OpenAL",
+        "font": "Noto Sans",
+        "saves": True,
+        "respawn": True,
+    }, ensure_ascii=False), encoding="utf-8")

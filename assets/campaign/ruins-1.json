@@ -4,7 +4,7 @@
   "name": "Разрушенный мост",
   "biome": "ruins",
   "layout": "route",
-  "revision": 2,
+  "revision": 3,
   "platforms": [
     [32, 0, 6, 12, 1],
     [32, 32, 6, 12, 1],
@@ -56,7 +56,7 @@
     8
   ],
   "beams": [],
-  "pendulums": [[23, 3.8, 43, -90]],
+  "pendulums": [[23, 3.04, 43, -90]],
   "pads": {},
   "keys": [],
   "coins": [
@@ -173,11 +173,11 @@
   },
   "mechanisms": {
     "spikes": [
-      {"center": [22.0, 32, 1], "size": [5.5, 1.71], "safe": 2.35, "warning": 0.72, "active": 1.5, "phase": 0},
-      {"center": [11.6, 32, 1], "size": [5.5, 1.71], "safe": 2.35, "warning": 0.72, "active": 1.5, "phase": 2.15},
-      {"center": [53.0, 64, 1], "size": [4.5, 2.48], "safe": 2.35, "warning": 0.72, "active": 1.5, "phase": 0.9},
-      {"center": [0, 104.1, 1], "size": [2.48, 5.5], "safe": 2.35, "warning": 0.72, "active": 1.5, "phase": 0.2},
-      {"center": [0, 119.5, 1], "size": [2.48, 5.5], "safe": 2.35, "warning": 0.72, "active": 1.5, "phase": 1.55}
+      {"center": [22.0, 32, 1], "size": [5.5, 1.71], "safe": 1.68, "warning": 0.72, "active": 1.256, "phase": 0.0},
+      {"center": [11.6, 32, 1], "size": [5.5, 1.71], "safe": 1.68, "warning": 0.72, "active": 1.256, "phase": 1.72},
+      {"center": [53.0, 64, 1], "size": [4.5, 2.48], "safe": 1.68, "warning": 0.72, "active": 1.256, "phase": 0.72},
+      {"center": [0, 104.1, 1], "size": [2.48, 5.5], "safe": 1.68, "warning": 0.72, "active": 1.256, "phase": 0.16},
+      {"center": [0, 119.5, 1], "size": [2.48, 5.5], "safe": 1.68, "warning": 0.72, "active": 1.256, "phase": 1.24}
     ],
     "bridges": [
       {"id": "fracture-1", "platform": 14, "warning": 1.45},
@@ -190,10 +190,10 @@
       {"platform": 4, "offset": [0, 0], "targets": ["east-gate"], "duration": 9.5, "hint": "Дверь открыта на 9,5 секунды · два прыжка и шипы"}
     ],
     "launchers": [
-      {"origin": [5.5, 53, 1.86], "direction": [1, 0, 0], "period": 2.75, "speed": 8.7, "range": 6.2, "warning": 0.78, "phase": 0},
-      {"origin": [16, 41, 1.86], "direction": [0, 1, 0], "period": 2.75, "speed": 8.7, "range": 6.2, "warning": 0.78, "phase": 0.8},
-      {"origin": [26.5, 53, 1.86], "direction": [-1, 0, 0], "period": 2.75, "speed": 8.7, "range": 6.2, "warning": 0.78, "phase": 1.5},
-      {"origin": [3.0, 111.4, 1.86], "direction": [-1, 0, 0], "period": 2.75, "speed": 8.7, "range": 6.2, "warning": 0.78, "phase": 1.2}
+      {"origin": [5.5, 53, 1.86], "direction": [1, 0, 0], "period": 1.8333, "speed": 12.18, "range": 6.2, "warning": 0.78, "phase": 0.0},
+      {"origin": [16, 41, 1.86], "direction": [0, 1, 0], "period": 1.8333, "speed": 12.18, "range": 6.2, "warning": 0.78, "phase": 0.5333},
+      {"origin": [26.5, 53, 1.86], "direction": [-1, 0, 0], "period": 1.8333, "speed": 12.18, "range": 6.2, "warning": 0.78, "phase": 1.0},
+      {"origin": [3.0, 111.4, 1.86], "direction": [-1, 0, 0], "period": 1.8333, "speed": 12.18, "range": 6.2, "warning": 0.78, "phase": 0.8}
     ],
     "walls": [
       [[7.36, 55, 1.65], [0.34, 1.42, 1.3]],

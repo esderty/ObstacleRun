@@ -3,6 +3,7 @@
   "number": "4-3",
   "name": "Вершина мира",
   "biome": "ice",
+  "revision": 2,
   "layout": "route",
   "platforms": [
     [0, 0, 6, 6, 1],
@@ -195,8 +196,8 @@
   ],
   "mechanisms": {
     "icicles": [
-      {"center": [0, 38.45, 8.5], "size": [1.45, 3.56], "safe": 1.72, "warning": 0.68, "phase": 1.7},
-      {"center": [8.7, 56, 7.8], "size": [1.48, 2.73], "safe": 1.72, "warning": 0.68, "phase": 1.5}
+      {"center": [0, 38.45, 8.5], "size": [1.45, 3.56], "safe": 0.9, "warning": 0.68, "phase": 1.2479},
+      {"center": [8.7, 56, 7.8], "size": [1.48, 2.73], "safe": 0.9, "warning": 0.68, "phase": 1.1011}
     ],
     "winds": [
       {"center": [28, 9.7, 4.2], "size": [4.2, 15, 5.2], "direction": [1, 0], "strength": 3.8, "period": 4.2, "duration": 1.65, "warning": 0.65, "phase": 0.48, "ground": true, "air": true},
@@ -205,7 +206,7 @@
       {"center": [28, 63.4, 11.2], "size": [5.3, 9.9, 5.2], "direction": [-1, 0], "strength": 5.1, "period": 4.2, "duration": 1.65, "warning": 0.65, "phase": 2.2, "ground": true, "air": true}
     ],
     "spikes": [
-      {"center": [15.8, 56, 7.8], "size": [1.2, 2.75], "safe": 1.7, "warning": 0.6, "active": 0.85, "phase": 0.95}
+      {"center": [15.8, 56, 7.8], "size": [1.2, 2.75], "safe": 1.05, "warning": 0.6, "active": 0.47, "phase": 0.6394}
     ],
     "hints": [
       [1, "При порыве удерживайте направление против бокового сноса."],

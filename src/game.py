@@ -53,7 +53,7 @@ class ObstacleRun(ShowBase):
         preferences_path: Path | None = None,
         audio_enabled: bool | None = None,
     ) -> None:
-        project = Path(__file__).resolve().parents[1]
+        project = settings.PROJECT_DIRECTORY
         preference_store = PreferencesStore(
             preferences_path or project / "settings.json",
         )
