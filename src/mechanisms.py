@@ -6,7 +6,7 @@ from math import ceil, sin, tau
 from panda3d.core import LineSegs, NodePath, Point3, Vec3
 
 from src.factory import Barrier, Conveyor, Lever, Press
-from src.geometry import make_block, make_disc, make_faceted
+from src.geometry import make_block, make_disc, make_faceted, occluding
 from src.markers import GoalBeacon, _on_marker
 from src.physics import Box
 from src.platforms import Platform
@@ -90,8 +90,8 @@ class Door:
         for side in (-1, 1):
             x, y = ((side * size[0] / 2, 0) if along_x
                     else (0, side * size[1] / 2))
-            make_block(self.root, "door-jamb", (x, y, .21),
-                       (.38, .38, size[2] + .42), EDGE)
+            occluding(make_block(self.root, "door-jamb", (x, y, .21),
+                                 (.38, .38, size[2] + .42), EDGE), box=True)
         trim = (size[0] * .92, size[1] + .04, .09) if along_x else (
             size[0] + .04, size[1] * .92, .09,
         )
@@ -173,6 +173,7 @@ class Spikes:
         self.holes = make_block(self.root, "spike-sockets", (0, 0, .018),
                                 (*size, .036), STONE)
         self.teeth = self.root.attach_new_node("spike-points")
+        occluding(self.teeth)
         nx, ny = (max(1, ceil(length / .74)) for length in size)
         for x in range(nx):
             for y in range(ny):
@@ -223,8 +224,8 @@ class Launcher:
         self.warning, self.phase = warning, phase % period
         self.root = parent.attach_new_node("magic-launcher")
         base = self.origin - self.direction * .46
-        make_block(self.root, "launcher-block", base - Vec3(0, 0, .41),
-                   (1.0, .88, .85), STONE)
+        occluding(make_block(self.root, "launcher-block", base - Vec3(0, 0, .41),
+                             (1.0, .88, .85), STONE), box=True)
         self.gem = make_faceted(self.root, "launcher-gem", base,
                                (.60, .60, .82), DORMANT, sides=5, bands=2)
         self.gem.set_light_off()

@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 WINDOW_TITLE = "Obstacle Run"
-VERSION = "0.9.2.1"
+VERSION = "0.9.2.2"
 ASSET_DIRECTORY = (
     Path(sys.executable).parent if getattr(sys, "frozen", False)
     else Path(__file__).resolve().parents[1]
@@ -12,7 +12,6 @@ ASSET_DIRECTORY = (
 WINDOW_SIZE = (1280, 720)
 SKY_COLOR = (0.66, 0.82, 0.89, 1.0)
 SCENERY_SEED = 30905
-TERRAIN_BATCH_SIZE = 4
 VICTORY_ANIMATION_TIME = 1.20
 VIDEO_PREVIEW_SECONDS = 12.0
 FPS_LIMITS = (0, 30, 60, 90, 120, 144, 165, 240)
@@ -58,7 +57,7 @@ CAMERA_OFFSET = (0.0, -8.0, 4.0)
 CAMERA_FOCUS = (0.0, 2.1, 0.75)
 CAMERA_FOLLOW_RATE = 6.5
 OCCLUSION_HZ = 24
-OCCLUSION_ALPHA = .22
+OCCLUSION_ALPHA = .18
 OCCLUSION_FADE = .20
 OCCLUSION_RESTORE = .32
 OCCLUSION_HOLD = .15

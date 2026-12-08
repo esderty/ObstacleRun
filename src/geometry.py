@@ -15,6 +15,16 @@ from panda3d.core import (
 )
 
 
+def occluding(node: NodePath, *, moving=False, box=False) -> NodePath:
+    """Регистрирует корпус объекта при его создании."""
+    node.set_tag("camera-fade", "")
+    if moving:
+        node.set_tag("occlusion-motion", "")
+    if box:
+        node.set_tag("occlusion-box", "")
+    return node
+
+
 def make_block(
     parent: NodePath,
     name: str,

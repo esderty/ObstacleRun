@@ -3,9 +3,9 @@
 from collections import Counter
 
 from panda3d.core import (
-    BitMask32, CollisionHandlerQueue, CollisionNode, CollisionPolygon,
+    BitMask32, CollisionBox, CollisionHandlerQueue, CollisionNode, CollisionPolygon,
     CollisionSegment, CollisionTraverser, ColorScaleAttrib, DepthWriteAttrib,
-    GeomVertexReader, NodePath, Point2, Point3, TransparencyAttrib,
+    GeomNode, GeomVertexReader, NodePath, Point2, Point3, TransparencyAttrib,
 )
 
 from src import settings
@@ -15,13 +15,20 @@ from src.lighting import SHADOW_MASK
 PROBE_MASK = BitMask32.bit(0)
 TAG = "camera-fade"
 ATTRIBUTES = (ColorScaleAttrib, DepthWriteAttrib, TransparencyAttrib)
-SAMPLES = 6
-SCREEN = tuple((x, z) for x in (-.58, 0, .58) for z in (-.58, 0, .58))
+SAMPLES = 9
+SCREEN = tuple((x, z) for x in (-.72, -.36, 0, .36, .72) for z in (-.58, 0, .58))
 
 
 def _surface(node, visual):
-    """Запекает только отмеченные визуальные полигоны в локальные координаты."""
-    for path in visual.find_all_matches("**/+GeomNode"):
+    """Запекает поверхности группы и её вложенных мешей один раз."""
+    if visual.has_tag("occlusion-box"):
+        low, high = visual.get_tight_bounds(visual)
+        node.add_solid(CollisionBox(low, high))
+        return
+    paths = list(visual.find_all_matches("**/+GeomNode"))
+    if isinstance(visual.node(), GeomNode) and visual not in paths:
+        paths.insert(0, visual)
+    for path in paths:
         transform = path.get_mat(visual)
         mesh = path.node()
         for g in range(mesh.get_num_geoms()):
@@ -153,7 +160,9 @@ class CameraOcclusion:
                 self.hits.discard(part)
         self.until_probe -= dt
         if self.until_probe <= 1e-6:
-            self.until_probe = 1 / settings.OCCLUSION_HZ
+            interval = 1 / settings.OCCLUSION_HZ
+            remainder = min(0.0, self.until_probe) % interval
+            self.until_probe = remainder if remainder > 1e-6 else interval
             self.hits = self._probe(camera, lens, player, support)
             self.active.update(self.hits)
         for part in tuple(self.active):
@@ -180,11 +189,14 @@ class CameraOcclusion:
         targets = [Point3(player.x, player.y, player.z + h) for h in heights]
         side = matrix.xform_vec((.33, 0, 0))
         side.z = 0
-        targets += [targets[1] + side, targets[1] - side, targets[2] + side * .55]
+        targets += [target + side * sign for target in targets[:] for sign in (-1, 1)]
+        depth = camera.get_relative_point(self.scene, targets[1]).y
+        # Короткие отрезки заканчиваются перед персонажем, даже вблизи камеры.
+        foreground = max(0.0, min(settings.OCCLUSION_FOREGROUND, depth))
         for x, z in SCREEN:
             near, far = Point3(), Point3()
             lens.extrude(Point2(x, z), near, far)
-            targets.append(matrix.xform_point(far * (settings.OCCLUSION_FOREGROUND / far.y)))
+            targets.append(matrix.xform_point(far * (foreground / far.y)))
         for ray, target in zip(self.rays, targets):
             ray.set_point_a(eye)
             ray.set_point_b(target)
@@ -202,4 +214,4 @@ class CameraOcclusion:
             else:
                 screen.setdefault(i, set()).add(part)
         counts = Counter(part for hits in screen.values() for part in hits)
-        return body | {part for part, count in counts.items() if count >= 3}
+        return body | {part for part, count in counts.items() if count >= 4}

@@ -29,8 +29,7 @@ class Platform:
         self, parent: NodePath, index: int,
         origin: tuple[float, float, float], size: tuple[float, float],
         color: tuple[float, float, float, float] = DECK,
-        *, foundation_batch: NodePath | None = None,
-        palette=None, plants=True,
+        *, palette=None, plants=True,
     ) -> None:
         self.origin = origin
         self.size = size
@@ -56,10 +55,8 @@ class Platform:
                 SHADOW_MASK,
             )
         self._mark_edges(foundation, width, length, natural)
-        if foundation_batch is None:
-            foundation.flatten_strong()
-        else:
-            foundation.wrt_reparent_to(foundation_batch)
+        # Основание объединено в пределах острова и исчезает вместе с настилом.
+        foundation.flatten_strong()
         self.vegetation = (platform_details(
             self.root, size, palette, rng, rich=index < 7 or index >= 33,
         ) if plants and (not stone_deck or min(size) >= 4) else None)

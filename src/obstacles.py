@@ -5,7 +5,7 @@ from math import cos, radians, sin, tau
 from panda3d.core import LineSegs, Point3
 
 from src import settings
-from src.geometry import ENAMEL, METAL, make_block, make_disc, make_faceted
+from src.geometry import ENAMEL, METAL, make_block, make_disc, make_faceted, occluding
 from src.physics import Box
 from src.platforms import Platform, ROCK
 
@@ -50,10 +50,11 @@ class RotatingBeam:
             platform.root, "beam-post", (0, 0, 0.24), (0.36, 0.36, 0.48),
             ROCK, top_scale=0.80,
         )
-        make_block(
+        body = make_block(
             self.pivot, "sweeper", (0, 0, 0),
             tuple(2 * half for half in self.half_size), DANGER,
-        ).set_material(ENAMEL)
+        )
+        occluding(body, moving=True, box=True).set_material(ENAMEL)
         for side in (-1, 1):
             for offset in (1.61, 1.84, 2.07):
                 make_block(self.pivot, "beam-inlay", (side * offset, 0, .109),
@@ -107,9 +108,9 @@ class Pendulum:
         self.arm = self.root.attach_new_node("pendulum-arm")
         self.arm.set_z(self.pivot_height)
         size = (0.74, 0.68, 0.76)
-        self.weight = make_block(
-            self.root, "pendulum-weight", (0, 0, 0), size, DANGER,
-        )
+        self.weight = self.root.attach_new_node("pendulum-weight")
+        occluding(make_block(self.weight, "pendulum-body", (0, 0, 0), size, DANGER),
+                  moving=True, box=True)
         self.weight.set_material(ENAMEL)
         for face in (-1, 1):
             inlay = make_block(self.weight, "weight-inlay",
@@ -122,24 +123,27 @@ class Pendulum:
             tuple(-length / 2 for length in size),
             tuple(length / 2 for length in size),
         )
-        make_block(
+        rod = make_block(
             self.arm, "pendulum-rod", (0, 0, -self.length / 2),
             (0.09, 0.11, self.length), ROCK,
         )
+        occluding(rod, moving=True, box=True)
         for side in (-1, 1):
             make_block(self.root, "pendulum-foot", (side * 2.46, 0, .15),
                        (.43, .47, .30), ROCK, top_scale=.74)
-            make_block(
+            post = make_block(
                 self.root, "pendulum-post", (side * 2.46, 0, 1.74),
                 (0.19, 0.24, 3.48), ROCK, top_scale=.79,
             )
+            occluding(post)
             for z in (.54, 2.81):
                 make_block(self.root, "post-cuff", (side * 2.46, 0, z),
                            (.22, .26, .10), ACCENT)
-        make_block(
+        crossbar = make_block(
             self.root, "pendulum-crossbar", (0, 0, self.pivot_height),
             (5.0, 0.18, 0.14), ROCK,
         )
+        occluding(crossbar, box=True)
         make_faceted(self.root, "pendulum-bearing",
                      (0, 0, self.pivot_height), (.38, .32, .32), ACCENT,
                      sides=6, bands=2)

@@ -4,7 +4,7 @@ from math import cos, pi, sin
 
 from panda3d.core import Point3, Vec3
 
-from src.geometry import METAL, make_block, make_disc, make_faceted, make_mesh
+from src.geometry import METAL, make_block, make_disc, make_faceted, make_mesh, occluding
 from src.lighting import SHADOW_MASK
 from src.platforms import Platform, ROCK
 
@@ -152,10 +152,11 @@ class FinishGate:
         self.root.set_h(heading)
         for side in (-1, 1):
             x = side * (self.OPENING + .22)
-            make_block(
+            post = make_block(
                 self.root, "gate-post", (x, 0, .90),
                 (.46, .62, 1.80), ROCK, top_scale=.80,
             )
+            occluding(post)
             make_block(
                 self.root, "gate-foot", (x, 0, 0.16),
                 (.70, .83, .32), (.49, .49, .52, 1), top_scale=.83,
@@ -168,8 +169,8 @@ class FinishGate:
             make_faceted(self.root, "gate-pylon", (side * 2.30, -.27, .63),
                          (.39, .41, 1.26), (.59, .66, .64, 1), sides=6,
                          bands=2)
-        self._arch(1.43, 1.86, .51, ROCK)
-        self._arch(1.48, 1.60, .58, GOLD)
+        occluding(self._arch(1.43, 1.86, .51, ROCK))
+        occluding(self._arch(1.48, 1.60, .58, GOLD))
         self.glow = self._arch(1.364, 1.434, .22, (1.0, .87, .55, 1.0))
         self.glow.set_light_off()
         self.glow.hide(SHADOW_MASK)

@@ -7,6 +7,7 @@ from panda3d.core import NodePath, PerspectiveLens, Point3, TransparencyAttrib
 
 from src import settings
 from src.geometry import make_block
+from src.factory import Press
 from src.lighting import SHADOW_MASK
 from src.occlusion import CameraOcclusion
 
@@ -72,6 +73,7 @@ class OcclusionTests(unittest.TestCase):
         fade = self.system()
         self.tick(fade, 32, self.support)
         self.assertEqual(surface.get_color_scale().w, 1)
+
         self.assertLess(moving.get_color_scale().w, .4)
         moving.set_pos(0, 0, 1)
         self.tick(fade, 32, self.support)
@@ -84,3 +86,26 @@ class OcclusionTests(unittest.TestCase):
         self.assertLess(surface.get_color_scale().w, .4)
         self.tick(fade, 1, self.support)
         self.assertEqual(surface.get_color_scale().w, 1)
+
+    def test_press_body_tracks_piston_and_preserves_warning(self):
+        press = Press(self.world, id="p", center=(0, 3, 0), size=(3, 1.3, 3.55),
+                      cycle=(2.6, .68, .39, .85, .46), clearance=2.44)
+        body = press.head.find("**/press-body")
+        press.elapsed = sum(press.cycle[:3]) + .12
+        press.advance(0, True)
+        bounds = press.bounds
+        fade = self.system()
+        self.tick(fade, 32)
+        self.assertAlmostEqual(body.get_color_scale().w, settings.OCCLUSION_ALPHA, delta=.002)
+        self.assertEqual(press.lamp.get_color_scale().w, 1)
+        self.assertEqual(press.bounds, bounds)
+        press.elapsed = 0
+        press.advance(0, True)
+        self.tick(fade, 75)
+        self.assertEqual(body.get_color_scale().w, 1)
+        press.elapsed = sum(press.cycle[:3]) + .12
+        press.advance(0, True)
+        self.camera.set_pos(0, 3, 1)
+        self.player = Point3(0, 3.2, 0)
+        self.tick(fade, 32)
+        self.assertAlmostEqual(body.get_color_scale().w, settings.OCCLUSION_ALPHA, delta=.002)

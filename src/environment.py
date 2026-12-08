@@ -10,7 +10,7 @@ from panda3d.core import (
 )
 
 from src import settings
-from src.geometry import MATTE, make_block, make_faceted, make_mesh
+from src.geometry import MATTE, make_block, make_faceted, make_mesh, occluding
 from src.preferences import Quality
 
 
@@ -181,12 +181,14 @@ def platform_details(parent, size, palette, rng, *, rich):
             make_faceted(extras, "rim-shrub", (x, length * .35, .117),
                          (.31, .45, .29), palette.leaves, sides=5, bands=2)
     for group in (basics, extras):
+        occluding(group)
         group.set_material(MATTE)
         group.flatten_strong()
     return basics, extras
 
 
 def _tree(parent, x, y, height, palette, rng):
+    parent = occluding(parent.attach_new_node("wild-tree"))
     make_block(parent, "tree-trunk", (x, y, height * .32),
                (.16 * height, .14 * height, height * .65),
                palette.earth, top_scale=.55).set_h(rng.uniform(-45, 45))
@@ -267,7 +269,7 @@ class Environment:
         scenery.set_tag("camera-fade", "")
         for x, y in ((-0.21, 0.09), (0.05, 0.18), (0.21, -0.14)):
             tree_height = rng.uniform(.19, .30) * width
-            _tree(scenery, x * width, y * width, tree_height, palette, rng)
+            _tree(extras, x * width, y * width, tree_height, palette, rng)
         for side in (-1, 1):
             make_faceted(scenery, "ledge", (side * width * .48, .3, -.65),
                          (width * .22, width * .29, width * .20),
@@ -288,14 +290,15 @@ class Environment:
         flow.set_light_off()
         deep = (0.27, 0.67, 0.78, 1)
         bright = (0.68, 0.92, 0.96, 1)
-        make_block(flow, "water-sheet", (0, 0, -width * .28),
-                   (width * .09, .12, width * .57), deep, bottom_scale=.42)
+        sheet = make_block(flow, "water-sheet", (0, 0, -width * .28),
+                           (width * .09, .12, width * .57), deep, bottom_scale=.42)
+        occluding(sheet)
         streak = make_block(flow, "water-streak", (0, -.078, 0),
                             (.13, .035, width * .14), bright, bottom_scale=.3)
         self.streams.append((streak, width, len(self.streams) * .17))
 
     def _cloud(self, position, size, rng, moves):
-        node = self.root.attach_new_node("cloud-bank")
+        node = occluding(self.root.attach_new_node("cloud-bank"), moving=moves)
         node.set_pos(*position)
         node.set_h(rng.uniform(-42, 42))
         for index in range(5):

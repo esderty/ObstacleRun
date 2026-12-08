@@ -5,7 +5,7 @@ from math import ceil, cos, degrees, radians, sin, tau
 from panda3d.core import LineSegs, Vec3
 
 from src import settings
-from src.geometry import make_block, make_disc, make_faceted, make_mesh
+from src.geometry import make_block, make_disc, make_faceted, make_mesh, occluding
 from src.lighting import SHADOW_MASK
 from src.markers import _on_marker
 from src.physics import Box
@@ -81,18 +81,20 @@ class Press:
         self.period = sum(cycle)
         self.root = parent.attach_new_node(f"press-{id}")
         self.root.set_pos(*center)
-        self.head = make_block(self.root, "press-head", (0, 0, 0), size, STEEL)
+        self.head = self.root.attach_new_node("press-head")
+        body = occluding(make_block(self.head, "press-body", (0, 0, 0), size, STEEL),
+                         moving=True, box=True)
         for offset in (-.34, 0, .34):
             along_x = size[0] > size[1]
             x, y = ((size[0] * offset, 0) if along_x else (0, size[1] * offset))
             feet = (size[0] * .18, size[1] + .02, .10) if along_x else (
                 size[0] + .02, size[1] * .18, .10,
             )
-            make_block(self.head, "press-symbol", (x, y, -size[2] * .27), feet, BRASS)
-        self.rod = make_disc(self.root, "press-piston", (0, 0, 0), .31,
-                             clearance + .35, BRASS, sides=8)
-        make_block(self.root, "press-crosshead", (0, 0, size[2] + clearance + .26),
-                   (size[0] + .18, size[1] + .18, .37), DARK)
+            make_block(body, "press-symbol", (x, y, -size[2] * .27), feet, BRASS)
+        self.rod = occluding(make_disc(self.root, "press-piston", (0, 0, 0), .31,
+                                      clearance + .35, BRASS, sides=8), moving=True)
+        occluding(make_block(self.root, "press-crosshead", (0, 0, size[2] + clearance + .26),
+                             (size[0] + .18, size[1] + .18, .37), DARK), box=True)
         self.lamp = make_block(self.root, "press-warning", (0, 0, .032),
                                (size[0] + .19, size[1] + .19, .035), DARK)
         self.lamp.set_light_off()
@@ -142,7 +144,8 @@ class Barrier:
         self.bounds = Box.centered((center[0], center[1], center[2] + height / 2), size)
         self.root = parent.attach_new_node(f"barrier-{id}")
         self.root.set_pos(*center)
-        self.field = make_block(self.root, "energy-field", (0, 0, height / 2), size, ENERGY)
+        self.field = occluding(make_block(self.root, "energy-field",
+                                         (0, 0, height / 2), size, ENERGY), box=True)
         self.field.set_transparency(True)
         self.field.set_depth_write(False)
         self.field.set_light_off()
@@ -155,7 +158,8 @@ class Barrier:
         for sign in (-1, 1):
             position = [0, 0, height / 2]
             position[side_axis] = sign * size[side_axis] / 2
-            make_block(self.root, "barrier-pylon", position, (.34, .34, height), DARK)
+            occluding(make_block(self.root, "barrier-pylon", position,
+                                 (.34, .34, height), DARK), box=True)
             position[2] = .38
             light = make_block(self.root, "barrier-status", position, (.39, .39, .16), BRASS)
             light.set_light_off()
@@ -198,9 +202,10 @@ class Lever:
         self.latch, self.objective, self.hint = latch, objective, hint
         self.root = self.platform.root.attach_new_node("generator" if objective else "lever")
         self.root.set_pos(*offset, 0)
-        make_block(self.root, "lever-base", (0, 0, .18), (.74, .57, .36), DARK)
-        self.handle = make_block(self.root, "lever-handle", (0, 0, .52),
-                                 (.12, .17, .53), BRASS)
+        occluding(make_block(self.root, "lever-base", (0, 0, .18), (.74, .57, .36), DARK),
+                  box=True)
+        self.handle = occluding(make_block(self.root, "lever-handle", (0, 0, .52),
+                                           (.12, .17, .53), BRASS), moving=True, box=True)
         self.lamp = make_faceted(self.root, "lever-lamp", (.29, 0, .40),
                                  (.26, .26, .32), WARNING, sides=5, bands=2)
         self.lamp.set_light_off()
@@ -208,7 +213,8 @@ class Lever:
                                 (.09, 1.22, .04), COPPER)
         self.cable.set_light_off()
         if objective:
-            make_disc(self.root, "generator-coil", (-.53, 0, .34), .34, .68, COPPER, sides=8)
+            occluding(make_disc(self.root, "generator-coil", (-.53, 0, .34),
+                                .34, .68, COPPER, sides=8))
         self.reset()
 
     def reset(self):

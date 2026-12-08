@@ -2,7 +2,6 @@
 
 from panda3d.core import NodePath, Vec3
 
-from src import settings
 from src.campaign import Biome, Course
 from src.collectibles import Coin
 from src.environment import Environment, FACTORY_PALETTE, RUINS_PALETTE
@@ -33,28 +32,10 @@ class Level:
         self.driven = {item["platform"] for item in course.mechanisms.get("drives", ())}
         self.bridges = {item["platform"]: item for item in
                         course.mechanisms.get("bridges", ())}
-        group_size = settings.TERRAIN_BATCH_SIZE
-        foundations = tuple(
-            self.root.attach_new_node(f"terrain-{start}")
-            for start in range(0, len(course.platforms), group_size)
-        )
-        positions = course.platforms
-        # Отдельные основания нужны у настилов над потенциальным маршрутом.
-        upper = {
-            i for i, (x, y, w, length, z) in enumerate(positions)
-            if any(z - low > 1.0 and abs(x - tx) < (w + tw) / 2 + 17
-                   and abs(y - ty) < (length + tl) / 2 + 17
-                   for tx, ty, tw, tl, low in positions)
-        }
         self.platforms = tuple(
-            self._build_platform(index, x, y, width, length, top,
-                                 foundation_batch=(None if index in upper else
-                                                   foundations[index // group_size]))
+            self._build_platform(index, x, y, width, length, top)
             for index, (x, y, width, length, top) in enumerate(course.platforms)
         )
-        # Небольшие группы сохраняют пространственное отсечение трассы.
-        for foundation in foundations:
-            foundation.flatten_strong()
         self.dynamic_platforms = tuple(
             platform for platform in self.platforms
             if isinstance(platform, (MovingPlatform, FallingPlatform, OrbitalPlatform))
@@ -213,7 +194,7 @@ class Level:
 
     def _build_platform(
         self, index: int, x: float, y: float, width: float, length: float,
-        top: float, *, foundation_batch: NodePath | None,
+        top: float,
     ) -> Platform:
         position, size = (x, y, top), (width, length)
         palette = FACTORY_PALETTE if self.factory else RUINS_PALETTE if self.ruins else None
@@ -233,8 +214,7 @@ class Level:
             return OrbitalPlatform(self.root, index, position, size, orbit, phase, **style)
         if index in self.course.falling:
             return FallingPlatform(self.root, index, position, size, **style)
-        return Platform(self.root, index, position, size,
-                        foundation_batch=foundation_batch, **style)
+        return Platform(self.root, index, position, size, **style)
 
     def _mark_start(self) -> None:
         for x in (-0.42, 0.0, 0.42):
