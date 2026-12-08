@@ -1,0 +1,205 @@
+"""Локальная прозрачность окружения между камерой и персонажем."""
+
+from collections import Counter
+
+from panda3d.core import (
+    BitMask32, CollisionHandlerQueue, CollisionNode, CollisionPolygon,
+    CollisionSegment, CollisionTraverser, ColorScaleAttrib, DepthWriteAttrib,
+    GeomVertexReader, NodePath, Point2, Point3, TransparencyAttrib,
+)
+
+from src import settings
+from src.lighting import SHADOW_MASK
+
+
+PROBE_MASK = BitMask32.bit(0)
+TAG = "camera-fade"
+ATTRIBUTES = (ColorScaleAttrib, DepthWriteAttrib, TransparencyAttrib)
+SAMPLES = 6
+SCREEN = tuple((x, z) for x in (-.58, 0, .58) for z in (-.58, 0, .58))
+
+
+def _surface(node, visual):
+    """Запекает только отмеченные визуальные полигоны в локальные координаты."""
+    for path in visual.find_all_matches("**/+GeomNode"):
+        transform = path.get_mat(visual)
+        mesh = path.node()
+        for g in range(mesh.get_num_geoms()):
+            geom = mesh.get_geom(g)
+            reader = GeomVertexReader(geom.get_vertex_data(), "vertex")
+            points = [transform.xform_point(reader.get_data3())
+                      for _ in range(geom.get_vertex_data().get_num_rows())]
+            for p in range(geom.get_num_primitives()):
+                primitive = geom.get_primitive(p).decompose()
+                for face in range(primitive.get_num_primitives()):
+                    start = primitive.get_primitive_start(face)
+                    end = primitive.get_primitive_end(face)
+                    if end - start != 3:
+                        continue
+                    a, b, c = (points[primitive.get_vertex(i)] for i in range(start, end))
+                    if (b - a).cross(c - a).length_squared() > 1e-10:
+                        node.add_solid(CollisionPolygon(a, b, c))
+                        node.add_solid(CollisionPolygon(c, b, a))
+
+
+class FadePart:
+    def __init__(self, visual, proxy, support):
+        self.visual, self.proxy, self.support = visual, proxy, support
+        self.opacity = 1.0
+        self.hold = 0.0
+        self.original = None
+
+    def apply(self):
+        if self.original is None:
+            node = self.visual.node()
+            self.original = self.visual.get_state()
+            self.shadow_control = node.get_draw_control_mask() & SHADOW_MASK
+            self.shadow_show = node.get_draw_show_mask() & self.shadow_control
+            self.scale = self.visual.get_color_scale()
+            self.visual.set_transparency(TransparencyAttrib.M_alpha)
+            self.visual.set_depth_write(False)
+            self.visual.hide(SHADOW_MASK)
+        r, g, b, a = self.scale
+        self.visual.set_color_scale(r, g, b, a * self.opacity)
+
+    def restore(self):
+        if self.original is None:
+            return
+        state = self.visual.get_state()
+        for cls in ATTRIBUTES:
+            slot = cls.get_class_slot()
+            attrib = self.original.get_attrib(slot)
+            if attrib is None:
+                state = state.remove_attrib(slot)
+            else:
+                state = state.set_attrib(attrib, self.original.get_override(slot))
+        self.visual.set_state(state)
+        self.visual.node().adjust_draw_mask(
+            self.shadow_show, self.shadow_control & ~self.shadow_show,
+            SHADOW_MASK & ~self.shadow_control,
+        )
+        self.original = None
+        self.opacity = 1.0
+        self.hold = 0.0
+
+
+class CameraOcclusion:
+    def __init__(self, level):
+        self.root = NodePath("occlusion-proxies")
+        self.scene = level.root
+        self.queue = CollisionHandlerQueue()
+        self.traverser = CollisionTraverser("camera-occlusion")
+        self.rays = []
+        for i in range(SAMPLES + len(SCREEN)):
+            node = CollisionNode(str(i))
+            node.set_from_collide_mask(PROBE_MASK)
+            node.set_into_collide_mask(BitMask32.all_off())
+            segment = CollisionSegment()
+            node.add_solid(segment)
+            path = self.root.attach_new_node(node)
+            self.traverser.add_collider(path, self.queue)
+            self.rays.append(segment)
+        self.parts = {}
+        self.moving = []
+        cells = {}
+        for visual in self.scene.find_all_matches("**/=" + TAG):
+            node = CollisionNode("occluder")
+            node.set_from_collide_mask(BitMask32.all_off())
+            node.set_into_collide_mask(PROBE_MASK)
+            _surface(node, visual)
+            if not node.get_num_solids():
+                continue
+            kinetic = visual.find_net_tag("occlusion-motion")
+            parent = self.root
+            if not kinetic:
+                bounds = visual.get_tight_bounds(self.scene)
+                center = (bounds[0] + bounds[1]) * .5
+                cell = tuple(int(axis // 16) for axis in center)
+                if cell not in cells:
+                    cells[cell] = self.root.attach_new_node("occlusion-cell")
+                parent = cells[cell]
+            proxy = parent.attach_new_node(node)
+            proxy.set_mat(visual.get_mat(self.scene))
+            tag = visual.get_tag(TAG)
+            support = level.platforms[int(tag)] if tag else None
+            part = FadePart(visual, proxy, support)
+            self.parts[proxy] = part
+            if kinetic:
+                self.moving.append(part)
+        self.active = set()
+        self.hits = set()
+        self.until_probe = 0.0
+
+    def reset(self):
+        for part in self.active:
+            part.restore()
+        self.active.clear()
+        self.hits.clear()
+        self.until_probe = 0.0
+
+    def close(self):
+        self.reset()
+        self.traverser.clear_colliders()
+        self.queue.clear_entries()
+        self.root.remove_node()
+        self.parts.clear()
+        self.moving.clear()
+
+    def update(self, camera, lens, player, support, dt):
+        for part in tuple(self.active):
+            if support is not None and part.support is support:
+                part.restore()
+                self.active.discard(part)
+                self.hits.discard(part)
+        self.until_probe -= dt
+        if self.until_probe <= 1e-6:
+            self.until_probe = 1 / settings.OCCLUSION_HZ
+            self.hits = self._probe(camera, lens, player, support)
+            self.active.update(self.hits)
+        for part in tuple(self.active):
+            if part in self.hits:
+                part.hold = settings.OCCLUSION_HOLD
+                goal, duration = settings.OCCLUSION_ALPHA, settings.OCCLUSION_FADE
+            else:
+                part.hold = max(0.0, part.hold - dt)
+                if part.hold:
+                    continue
+                goal, duration = 1.0, settings.OCCLUSION_RESTORE
+            step = (1 - settings.OCCLUSION_ALPHA) * dt / duration
+            part.opacity += max(-step, min(step, goal - part.opacity))
+            if part.opacity >= 1.0 - 1e-6:
+                part.restore()
+                self.active.discard(part)
+            else:
+                part.apply()
+
+    def _probe(self, camera, lens, player, support):
+        matrix = camera.get_mat(self.scene)
+        eye = matrix.xform_point(Point3(0))
+        heights = (.28, .83, 1.36)
+        targets = [Point3(player.x, player.y, player.z + h) for h in heights]
+        side = matrix.xform_vec((.33, 0, 0))
+        side.z = 0
+        targets += [targets[1] + side, targets[1] - side, targets[2] + side * .55]
+        for x, z in SCREEN:
+            near, far = Point3(), Point3()
+            lens.extrude(Point2(x, z), near, far)
+            targets.append(matrix.xform_point(far * (settings.OCCLUSION_FOREGROUND / far.y)))
+        for ray, target in zip(self.rays, targets):
+            ray.set_point_a(eye)
+            ray.set_point_b(target)
+        for part in self.moving:
+            part.proxy.set_mat(part.visual.get_mat(self.scene))
+        self.traverser.traverse(self.root)
+        body, screen = set(), {}
+        for contact in self.queue.get_entries():
+            part = self.parts[contact.get_into_node_path()]
+            if part.visual.is_hidden() or (support is not None and part.support is support):
+                continue
+            i = int(contact.get_from_node().get_name())
+            if i < SAMPLES:
+                body.add(part)
+            else:
+                screen.setdefault(i, set()).add(part)
+        counts = Counter(part for hits in screen.values() for part in hits)
+        return body | {part for part, count in counts.items() if count >= 3}

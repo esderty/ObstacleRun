@@ -38,9 +38,18 @@ class Level:
             self.root.attach_new_node(f"terrain-{start}")
             for start in range(0, len(course.platforms), group_size)
         )
+        positions = course.platforms
+        # Отдельные основания нужны у настилов над потенциальным маршрутом.
+        upper = {
+            i for i, (x, y, w, length, z) in enumerate(positions)
+            if any(z - low > 1.0 and abs(x - tx) < (w + tw) / 2 + 17
+                   and abs(y - ty) < (length + tl) / 2 + 17
+                   for tx, ty, tw, tl, low in positions)
+        }
         self.platforms = tuple(
             self._build_platform(index, x, y, width, length, top,
-                                 foundation_batch=foundations[index // group_size])
+                                 foundation_batch=(None if index in upper else
+                                                   foundations[index // group_size]))
             for index, (x, y, width, length, top) in enumerate(course.platforms)
         )
         # Небольшие группы сохраняют пространственное отсечение трассы.
@@ -50,6 +59,8 @@ class Level:
             platform for platform in self.platforms
             if isinstance(platform, (MovingPlatform, FallingPlatform, OrbitalPlatform))
         )
+        for platform in self.dynamic_platforms:
+            platform.root.set_tag("occlusion-motion", "")
         self.start = self.platforms[course.spawn["platform"]]
         self.spawn = self.position(course.spawn["platform"], course.spawn["offset"])
         self.checkpoints = tuple(
@@ -202,7 +213,7 @@ class Level:
 
     def _build_platform(
         self, index: int, x: float, y: float, width: float, length: float,
-        top: float, *, foundation_batch: NodePath,
+        top: float, *, foundation_batch: NodePath | None,
     ) -> Platform:
         position, size = (x, y, top), (width, length)
         palette = FACTORY_PALETTE if self.factory else RUINS_PALETTE if self.ruins else None

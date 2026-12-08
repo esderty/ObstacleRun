@@ -41,13 +41,15 @@ class Platform:
         palette = palette or route_palette(index)
         rng = Random(settings.SCENERY_SEED + index * 149)
         natural = color == DECK
+        self.shell = self.root.attach_new_node("platform-shell")
+        self.shell.set_tag("camera-fade", str(index))
         self.deck = make_block(
-            self.root, "deck", (0, 0, -DECK_DEPTH / 2),
+            self.shell, "deck", (0, 0, -DECK_DEPTH / 2),
             (width, length, DECK_DEPTH),
             (palette.stone if stone_deck else palette.grass) if natural else color,
         )
         self.deck.set_material(MATTE)
-        foundation = self.root.attach_new_node("island-base")
+        foundation = self.shell.attach_new_node("island-base")
         island_foundation(foundation, width, length, palette, rng)
         if natural and not stone_deck:
             grass_surface(foundation, width, length, palette.grass, rng).hide(

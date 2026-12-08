@@ -81,7 +81,11 @@ class Door:
         self.speed = speed
         self.root = parent.attach_new_node(f"door-{id}")
         self.root.set_pos(*center)
-        self.slab = make_block(self.root, "door-slab", (0, 0, 0), size, STONE)
+        self.slab = self.root.attach_new_node("door-slab")
+        self.slab.set_tag("occlusion-motion", "")
+        panel = self.slab.attach_new_node("door-panel")
+        panel.set_tag("camera-fade", "")
+        make_block(panel, "door-stone", (0, 0, 0), size, STONE)
         along_x = size[0] > size[1]
         for side in (-1, 1):
             x, y = ((side * size[0] / 2, 0) if along_x
@@ -92,7 +96,7 @@ class Door:
             size[0] + .04, size[1] * .92, .09,
         )
         for height in (-.68, .68):
-            make_block(self.slab, "door-stone-course", (0, 0, height),
+            make_block(panel, "door-stone-course", (0, 0, height),
                        trim, MECHANISM)
         self.rune = make_block(self.slab, "door-rune", (0, 0, 0),
                                (.60, .60, .60), DORMANT)
@@ -321,14 +325,16 @@ class Mechanisms:
         self.walls = tuple(Box.centered(center, size)
                            for center, size in config.get("walls", ()))
         for center, size in config.get("walls", ()):
-            make_block(parent, "stone-wall", center, size, STONE)
+            wall = parent.attach_new_node("wall-occluder")
+            wall.set_tag("camera-fade", "")
+            make_block(wall, "stone-wall", center, size, STONE)
             top = (center[0], center[1], center[2] + size[2] / 2)
-            make_block(parent, "wall-cap", top, (size[0], size[1], .10), EDGE)
+            make_block(wall, "wall-cap", top, (size[0], size[1], .10), EDGE)
             along_x = size[0] > size[1]
             for side in (-1, 1):
                 dx, dy = ((side * size[0] * .38, 0) if along_x
                           else (0, side * size[1] * .38))
-                make_block(parent, "wall-buttress",
+                make_block(wall, "wall-buttress",
                            (center[0] + dx, center[1] + dy, center[2] - .12),
                            (.32, .32, size[2] * .87), EDGE)
         self.hints = {platforms[index]: message

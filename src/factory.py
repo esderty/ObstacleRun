@@ -306,7 +306,9 @@ class OrbitalPlatform(Platform):
 
 
 def _gear(parent, position, radius):
-    gear = make_disc(parent, "decorative-gear", position, radius, .19, BRASS, sides=10)
+    group = parent.attach_new_node("decorative-gear")
+    group.set_tag("camera-fade", "")
+    gear = make_disc(group, "gear-body", position, radius, .19, BRASS, sides=10)
     gear.set_p(90)
     for i in range(10):
         angle = tau * i / 10
@@ -314,7 +316,7 @@ def _gear(parent, position, radius):
                            (cos(angle) * radius, sin(angle) * radius, 0),
                            (.30 * radius, .40 * radius, .20), COPPER)
         tooth.set_h(degrees(angle))
-    gear.flatten_strong()
+    group.flatten_strong()
 
 
 def decorate_factory(platforms, distinct, parent, orbits, tower=()):
@@ -322,7 +324,7 @@ def decorate_factory(platforms, distinct, parent, orbits, tower=()):
         if i in distinct:
             continue
         x, y = platform.size
-        root = platform.root.attach_new_node("factory-steelwork")
+        root = platform.shell.attach_new_node("factory-steelwork")
         axis = int(y > x)
         span = platform.size[axis]
         for n in range(1, ceil(span / 1.35)):
@@ -334,7 +336,7 @@ def decorate_factory(platforms, distinct, parent, orbits, tower=()):
             make_block(root, "support-girder", (side * x * .37, 0, -.54),
                        (.13, y, .21), BRASS)
             if min(x, y) >= 4 and i % 2 == 0:
-                _gear(root, (side * x * .40, -y * .43, -.92), .68)
+                _gear(platform.root, (side * x * .40, -y * .43, -.92), .68)
             if min(x, y) >= 4:
                 pipe = make_disc(root, "factory-pipe", (side * x * .31, 0, -.90),
                                  .115, y * .88, COPPER, sides=8)
@@ -364,13 +366,17 @@ def decorate_factory(platforms, distinct, parent, orbits, tower=()):
         node.set_pos(x, y, height)
         for sx in (-1, 1):
             for sy in (-1, 1):
-                make_block(node, "tower-column", (sx * 2.45, sy * 2.45, -height / 2),
+                column = node.attach_new_node("tower-column")
+                column.set_tag("camera-fade", "")
+                make_block(column, "tower-column-steel", (sx * 2.45, sy * 2.45, -height / 2),
                            (.67, .67, height), STEEL)
         for z in range(-int(height) + 2, 0, 5):
+            ribs = node.attach_new_node("tower-ribs")
+            ribs.set_tag("camera-fade", "")
             for side in (-1, 1):
-                make_block(node, "tower-rib", (side * 2.45, 0, z),
+                make_block(ribs, "tower-rib", (side * 2.45, 0, z),
                            (.37, 5.32, .44), COPPER)
-                make_block(node, "tower-rib", (0, side * 2.45, z),
+                make_block(ribs, "tower-rib", (0, side * 2.45, z),
                            (5.32, .37, .44), BRASS)
             _gear(node, (0, 2.40, z - 1.12), .88)
-        node.flatten_strong()
+            ribs.flatten_strong()

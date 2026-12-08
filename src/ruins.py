@@ -13,6 +13,8 @@ CRYSTALS = ((.41, .83, .77, 1), (.84, .65, .32, 1), (.58, .47, .76, 1))
 
 
 def _column(parent, x, y, height, broken):
+    parent = parent.attach_new_node("ruins-column")
+    parent.set_tag("camera-fade", "")
     make_disc(parent, "column-step", (x, y, .09), .49, .18, CAP, sides=8)
     make_faceted(parent, "column", (x, y, .18 + height / 2),
                  (.64, .64, height), STONE, sides=5, bands=2)
@@ -23,15 +25,19 @@ def _column(parent, x, y, height, broken):
     else:
         make_disc(parent, "capital", (x, y, height + .20),
                   .43, .20, CAP, sides=8)
+    parent.flatten_strong()
 
 
 def _arch(parent, x, y):
+    arch = parent.attach_new_node("ruins-arch")
+    arch.set_tag("camera-fade", "")
     for angle in range(0, 181, 30):
         phase = angle * pi / 180
-        brick = make_block(parent, "arch-stone",
+        brick = make_block(arch, "arch-stone",
                            (x + .85 * cos(phase), y, 1.65 + .85 * sin(phase)),
                            (.57, .41, .38), CAP)
         brick.set_r(90 - angle)
+    arch.flatten_strong()
     for side in (-1, 1):
         _column(parent, x + side * .85, y, 1.39, False)
 
@@ -60,17 +66,17 @@ def decorate_ruins(platforms, bridges, moving):
         width, depth = platform.size
         if index in bridges or index in moving:
             continue
-        decor = platform.root.attach_new_node("ruins-stonework")
+        decor = platform.shell.attach_new_node("ruins-stonework")
         _paving(decor, width, depth, index)
         if min(width, depth) < 4.5:
             decor.flatten_strong()
             continue
         side = 1 if index % 2 else -1
         x, y = side * (width / 2 - .46), -depth / 2 + .69
-        _column(decor, x, y, 1.0 + index % 3 * .32, True)
+        _column(platform.root, x, y, 1.0 + index % 3 * .32, True)
         _balustrade(decor, -side * (width / 2 - .27), -.14)
         if index % 4 == 0 and width >= 5:
-            _arch(decor, -side * (width / 2 - 1.45), depth / 2 - .82)
+            _arch(platform.root, -side * (width / 2 - 1.45), depth / 2 - .82)
         for offset in (-.38, .25, .79):
             slab = make_block(decor, "moss", (x * .77, y + offset, .025),
                               (.77, .39, .05), MOSS, top_scale=.8)
@@ -85,6 +91,7 @@ def decorate_ruins(platforms, bridges, moving):
 
 def build_tower(parent, x, y, summit):
     tower = parent.attach_new_node("ancient-tower")
+    tower.set_tag("camera-fade", "")
     tower.set_pos(x, y, summit)
     for floor in range(5):
         z = -2.35 - floor * 4.65

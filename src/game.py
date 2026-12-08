@@ -27,6 +27,7 @@ from src.level import Level
 from src.lighting import SHADOW_MASK, SceneLight
 from src.menus import Menus
 from src.obstacles import Pendulum
+from src.occlusion import CameraOcclusion
 from src.pads import PadKind
 from src.player import Player
 from src.platforms import FallingPlatform, MovingPlatform
@@ -112,6 +113,7 @@ class ObstacleRun(ShowBase):
         self.camera_rig = CameraRig(
             camera_node, self.player.position, finish_y,
         )
+        self.occlusion = None
         self.hud = None
         self.menus = None
         if self.camera is not None:
@@ -173,6 +175,9 @@ class ObstacleRun(ShowBase):
         level.environment.exclude_from_shadows(SHADOW_MASK)
         self.audio.clear_emitters()
         self.effects.clear()
+        if self.occlusion is not None:
+            self.occlusion.close()
+            self.occlusion = None
         self.level.close()
         self.level, self.level_id = level, level_id
         if self.biome != biome:
@@ -246,6 +251,8 @@ class ObstacleRun(ShowBase):
         self.pressed_keys.clear()
         self.jump_requested = False
         self._pointer_center = None
+        if self.occlusion is not None:
+            self.occlusion.reset()
 
     def _nearby_lever(self):
         mechanisms = self.level.mechanisms
@@ -339,6 +346,8 @@ class ObstacleRun(ShowBase):
         if self.app.current is not Screen.PLAYING:
             return
         self.camera_rig.cycle()
+        if self.occlusion is not None:
+            self.occlusion.reset()
         self.sync_pointer()
         if self.camera_rig.mode is CameraMode.OVERVIEW:
             self.pressed_keys.clear()
@@ -394,6 +403,8 @@ class ObstacleRun(ShowBase):
         if self.hud is not None:
             self.hud.destroy()
             self.hud = None
+        if self.occlusion is not None:
+            self.occlusion.close()
         self.level.close()
         if self.lighting is not None:
             self.lighting.close()
@@ -436,6 +447,12 @@ class ObstacleRun(ShowBase):
             self.level.animate_details(dt)
         self.camera_rig.update(self.player.position, dt, self.player.support)
         self._render_art(dt if active else 0.0)
+        if (self.camLens is not None and self.death is None
+                and self.camera_rig.mode is not CameraMode.OVERVIEW):
+            if self.occlusion is None:
+                self.occlusion = CameraOcclusion(self.level)
+            self.occlusion.update(self.camera_rig.node, self.camLens,
+                                  self.player.position, self.player.support, dt)
         self._refresh_hud(dt if active else 0.0)
 
     def _render_art(self, dt: float, *, demo: bool = False) -> None:

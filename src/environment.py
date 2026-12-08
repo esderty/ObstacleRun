@@ -259,22 +259,25 @@ class Environment:
         palette = (FACTORY_PALETTE if self.factory else RUINS_PALETTE if self.ruins else
                    PALETTES[min(3, max(0, int(position[1] // 70)))])
         body = node.attach_new_node("island-rock")
+        body.set_tag("camera-fade", "")
         island_foundation(body, width, width * .81, palette, rng,
                           decorative=True)
         extras = node.attach_new_node("island-details")
+        scenery = extras.attach_new_node("island-scenery")
+        scenery.set_tag("camera-fade", "")
         for x, y in ((-0.21, 0.09), (0.05, 0.18), (0.21, -0.14)):
             tree_height = rng.uniform(.19, .30) * width
-            _tree(extras, x * width, y * width, tree_height, palette, rng)
+            _tree(scenery, x * width, y * width, tree_height, palette, rng)
         for side in (-1, 1):
-            make_faceted(extras, "ledge", (side * width * .48, .3, -.65),
+            make_faceted(scenery, "ledge", (side * width * .48, .3, -.65),
                          (width * .22, width * .29, width * .20),
                          tint(palette.stone, .93), sides=6, bands=2)
-            make_faceted(extras, "floating-fragment",
+            make_faceted(scenery, "floating-fragment",
                          (side * width * .65, .25, -width * .55),
                          (width * .11, width * .13, width * .19),
                          palette.stone, sides=5, bands=2)
         body.flatten_strong()
-        extras.flatten_strong()
+        scenery.flatten_strong()
         if index % 5 == 0 or index == 1:
             self._waterfall(extras, width)
         self.groups.append((node, extras, width >= 10 or index % 2 == 0))
