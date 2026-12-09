@@ -12,7 +12,7 @@ from src.gui import (
     CARD, GOLD, INK, LINE, MEDAL_COLORS, MUTED, TEAL, WARNING, Widgets,
     format_time, medal_badge, rectangle, shade,
 )
-from src.results import Medal, Records
+from src.results import Medal, Records, medal_checks
 from src.screens import Screen
 from src.settings_menu import build_settings
 
@@ -52,8 +52,11 @@ class Menus:
             width = 1.26
         else:
             self.root.set_x(0.0)
-            width = (1.42 if self.screen in (Screen.PAUSE, Screen.CONFIRM,
-                                             Screen.VIDEO) else 2.40)
+            if self.screen is Screen.VICTORY:
+                width = 2.76
+            else:
+                width = (1.42 if self.screen in (Screen.PAUSE, Screen.CONFIRM,
+                                                 Screen.VIDEO) else 2.40)
         self.root.set_scale(min(1.0, max(0.3, (2 * aspect - 0.13) / width)))
 
     def show(self, app) -> None:
@@ -260,7 +263,10 @@ class Menus:
             if old is not None:
                 versions = ({1: "0.9.1", 2: "0.9.3"} if course.biome == "ruins"
                             else {1: "0.9.3"})
-                archives.append((f"Редакция {versions.get(revision, revision)}", old))
+                version = "0.9.7" if revision == course.revision - 1 else versions.get(
+                    revision, revision,
+                )
+                archives.append((f"Редакция {version}", old))
         self._label(f"{course.number}. {course.name}", -1.08, .50, .042, color=TEAL)
         self._button("‹", lambda: app.change_records(-1), .73, .517, .13, height=.069)
         self._button("›", lambda: app.change_records(1), .94, .517, .13, height=.069)
@@ -289,16 +295,18 @@ class Menus:
             self._label(medal.label, x, -0.344, 0.043,
                         color=MEDAL_COLORS[medal], align=TextNode.A_center)
         populated = [(title, old) for title, old in archives if old.completions]
-        for index, (title, old) in enumerate(populated[:2]):
+        for index, (title, old) in enumerate(populated[:3]):
             time = format_time(old.best_time)
             coin_count = str(old.most_coins)
-            y = -.46 - .057 * index
-            if course.id == game.catalog.first:
+            y = -.456 - .043 * index
+            if title == "Предыдущая редакция трассы":
                 self._label(title, -1.08, y, .039, color=TEAL)
-                y -= .057
+                y -= .043
                 coin_count += f"/{coins}"
             else:
                 time = f"{title}  ·  {time}"
+                if populated[0][0] == "Предыдущая редакция трассы":
+                    y -= .043
             archive = (f"{time}  ·  Монеты {coin_count}  ·  {old.best_medal.label}  ·  "
                        f"Прохождений {old.completions}")
             self._label(archive, -1.08, y, .035, color=MUTED)
@@ -369,14 +377,14 @@ class Menus:
         self._button("Назад", app.back, -1.08, -0.67, 0.53)
 
     def _victory(self, app):
-        self._panel("Уровень пройден!", high=0.76, low=-0.74)
+        self._panel("Уровень пройден!", half=1.38, high=0.76, low=-0.74)
         result = app.game.result
         progress = app.game.progress
         course = app.game.level.course
-        self._label(f"{course.number}. {course.name}", -1.08, .493, .046, color=TEAL)
-        rectangle(self.page, (-1.08, -0.35, -0.36, 0.454), CARD)
-        medal_badge(self.page, result.medal, -0.715, 0.04, 0.30)
-        self._label(result.medal.label, -0.715, -0.29, 0.066,
+        self._label(f"{course.number}. {course.name}", -1.26, .493, .046, color=TEAL)
+        rectangle(self.page, (-1.26, -.78, -.354, .454), CARD)
+        medal_badge(self.page, result.medal, -1.02, .087, .205)
+        self._label(result.medal.label, -1.02, -.190, .054,
                     align=TextNode.A_center, color=MEDAL_COLORS[result.medal])
         coins = len(app.game.level.coins)
         metrics = (
@@ -386,19 +394,20 @@ class Menus:
             ("Столкновения", str(progress.hits)),
         )
         for index, (label, value) in enumerate(metrics):
-            x = -0.24 + index % 2 * 0.69
-            z = 0.454 - index // 2 * 0.264
-            rectangle(self.page, (x, x + 0.62, z - 0.225, z), CARD)
-            self._label(label, x + 0.06, z - 0.072, 0.043, color=MUTED)
-            self._label(value, x + 0.06, z - 0.166, 0.072)
-        self._label(f"Лучшее время   {format_time(result.best_time)}", -0.24,
-                    -0.174, 0.048, color=GOLD)
+            x = -.74 + index % 2 * .425
+            z = .454 - index // 2 * .251
+            rectangle(self.page, (x, x + .398, z - .213, z), CARD)
+            self._label(label, x + .029, z - .069, .037, color=MUTED)
+            self._label(value, x + .029, z - .156, .059)
+        self._label(f"Лучшее время   {format_time(result.best_time)}", -.74,
+                    -.098, .043, color=GOLD)
         if result.new_record:
-            self._label("Новый личный рекорд!", -0.24, -0.267, 0.042,
+            self._label("Новый личный рекорд!", -.74, -.200, .041,
                         color=TEAL)
         if not result.saved:
-            self._label("Файл рекордов недоступен", -0.24, -0.354, 0.041,
+            self._label("Файл рекордов недоступен", -.74, -.302, .036,
                         color=WARNING)
+        self._medal_requirements(course, progress, result.medal)
         next_level = app.next_level()
         if app.game.new_level:
             new = app.game.catalog.courses[app.game.new_level]
@@ -417,6 +426,39 @@ class Menus:
                               ("Главное меню", app.to_main)):
             self._button(label, action, x, -.595, .49, size=.039)
             x += .53
+
+    def _medal_requirements(self, course, progress, awarded):
+        rectangle(self.page, (.14, 1.26, -.435, .454), CARD)
+        self._label("Условия получения медалей", .20, .356, .044)
+        labels = {"elapsed": "Время", "coins": "Монеты",
+                  "falls": "Падения", "hits": "Столкновения"}
+        checks = {}
+        for medal, z in ((Medal.GOLD, .252), (Medal.SILVER, .026)):
+            self._label(medal.label, .20, z, .043, color=MEDAL_COLORS[medal])
+            checks[medal] = medal_checks(progress, medal, course.medals)
+            for index, check in enumerate(checks[medal]):
+                mark = "Да" if check.met else "Нет"
+                sign = "от" if check.field == "coins" else "до"
+                limit = format_time(check.limit) if check.field == "elapsed" else check.limit
+                line = f"{mark} · {labels[check.field]} {sign} {limit}"
+                self._label(line, .20 + index % 2 * .50, z - .064 - index // 2 * .060,
+                            .034, color=TEAL if check.met else WARNING)
+        self._label("Бронза · Финиш достигнут", .20, -.199, .036,
+                    color=MEDAL_COLORS[Medal.BRONZE])
+        if awarded < Medal.GOLD:
+            next_medal = Medal(awarded + 1)
+            self._label(f"До медали «{next_medal.label}»", .20, -.276, .035)
+            missing = []
+            for check in checks[next_medal]:
+                if check.met:
+                    continue
+                positive = check.field == "coins"
+                amount = (format_time(max(.01, check.remaining))
+                          if check.field == "elapsed" else check.remaining)
+                missing.append(f"{labels[check.field]} {'+' if positive else '-'}{amount}")
+            for index, item in enumerate(missing):
+                self._label(item, .20 + index % 2 * .50, -.334 - index // 2 * .058,
+                            .034, color=WARNING)
 
     def _confirm(self, app):
         dialog = app.confirmation

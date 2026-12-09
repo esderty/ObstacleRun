@@ -202,7 +202,7 @@ class ArtGameTests(unittest.TestCase):
         self.frames(2)
         self.assertIs(game.app.current, Screen.CELEBRATION)
         self.assertIsNone(game.menus.page)
-        self.assertEqual(game.store.load().records[game.level_id].completions, before + 1)
+        self.assertEqual(game.store.load().records[game.level.course.record_key].completions, before + 1)
         elapsed = game.progress.elapsed
         self.frames(13)
         self.assertEqual(game.progress.elapsed, elapsed)
@@ -211,4 +211,4 @@ class ArtGameTests(unittest.TestCase):
         self.frames(int(settings.VICTORY_ANIMATION_TIME * 60) + 2)
         self.assertIs(game.app.current, Screen.VICTORY)
         self.assertFalse(game.effects.particles)
-        self.assertEqual(game.store.load().records[game.level_id].completions, before + 1)
+        self.assertEqual(game.store.load().records[game.level.course.record_key].completions, before + 1)

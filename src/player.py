@@ -119,18 +119,29 @@ class Player:
     def _traction_velocity(self, dt, movement, jump):
         length = hypot(*movement)
         boost = min(dt, self.boost_remaining) / dt * (settings.BOOST_FACTOR - 1.0)
-        speed = settings.MOVE_SPEED * (1 + boost)
+        running = self.grounded and not jump
+        speed = (settings.MOVE_SPEED if running else settings.AIR_MOVE_SPEED) * (1 + boost)
         direction = tuple(value / length for value in movement) if length else (0., 0.)
         surface = self.support.traction if self.grounded else None
         if self.grounded:
             self.icy_flight = surface is not None and surface.kind == "ice"
-        if surface is not None and (not jump or self.icy_flight):
+        if running and surface is not None:
             target = tuple(value * speed * surface.speed for value in direction)
             rate = surface.acceleration if length else surface.braking
-            return approach_velocity(self.horizontal_velocity, target, rate * dt)
+            return approach_velocity(self.horizontal_velocity, target,
+                                     rate * settings.RUN_SPEED_SCALE * dt)
         target = tuple(value * speed for value in direction)
         if self.icy_flight:
-            return approach_velocity(self.horizontal_velocity, target,
+            velocity = self.horizontal_velocity
+            magnitude = hypot(*velocity)
+            # В воздухе сохраняем прежний коридор скоростей и инерцию льда.
+            if self.grounded:
+                ratio = 1 / settings.RUN_SPEED_SCALE
+                velocity = (velocity[0] * ratio, velocity[1] * ratio)
+            elif magnitude > speed:
+                ratio = speed / magnitude
+                velocity = (velocity[0] * ratio, velocity[1] * ratio)
+            return approach_velocity(velocity, target,
                                      settings.ICE_AIR_ACCELERATION * dt)
         return target
 

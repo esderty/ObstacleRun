@@ -1,5 +1,6 @@
 {
   "id": "fire-1",
+  "revision": 2,
   "number": "5-1",
   "name": "Пепельная долина",
   "biome": "fire",
@@ -105,15 +106,15 @@
   ],
   "mechanisms": {
     "geysers": [
-      {"center": [8, 0, 1], "size": [1.23, 2.46, 3.55], "cycle": [1.11, 0.59, 0.78, 0.28], "phase": 0.05},
-      {"center": [15.5, 0, 1], "size": [1.23, 2.46, 3.55], "cycle": [1.11, 0.59, 0.78, 0.28], "phase": 0.91},
-      {"center": [23.8, 0, 1], "size": [1.23, 2.46, 3.55], "cycle": [1.11, 0.59, 0.78, 0.28], "phase": 1.84},
-      {"center": [25.6, 32, 1], "size": [1.32, 2.45, 3.55], "cycle": [1.11, 0.59, 0.78, 0.28], "phase": 0.37},
-      {"center": [19.9, 32, 1], "size": [1.32, 2.45, 3.55], "cycle": [1.11, 0.59, 0.78, 0.28], "phase": 1.23},
-      {"center": [13.2, 32, 1], "size": [1.32, 2.45, 3.55], "cycle": [1.11, 0.59, 0.78, 0.28], "phase": 2.35},
-      {"center": [7.7, 32, 1], "size": [1.32, 2.45, 3.55], "cycle": [1.11, 0.59, 0.78, 0.28], "phase": 0.67},
-      {"center": [39.2, 64, 1], "size": [1.26, 2.48, 3.55], "cycle": [1.11, 0.59, 0.78, 0.28], "phase": 1.15},
-      {"center": [56.7, 64, 1], "size": [1.26, 2.48, 3.55], "cycle": [1.11, 0.59, 0.78, 0.28], "phase": 0.46}
+      {"center": [8, 0, 1], "size": [1.23, 2.46, 3.55], "cycle": [0.65, 0.59, 0.78, 0.28], "phase": 0.0417},
+      {"center": [15.5, 0, 1], "size": [1.23, 2.46, 3.55], "cycle": [0.65, 0.59, 0.78, 0.28], "phase": 0.7583},
+      {"center": [23.8, 0, 1], "size": [1.23, 2.46, 3.55], "cycle": [0.65, 0.59, 0.78, 0.28], "phase": 1.5333},
+      {"center": [25.6, 32, 1], "size": [1.32, 2.45, 3.55], "cycle": [0.65, 0.59, 0.78, 0.28], "phase": 0.3083},
+      {"center": [19.9, 32, 1], "size": [1.32, 2.45, 3.55], "cycle": [0.65, 0.59, 0.78, 0.28], "phase": 1.025},
+      {"center": [13.2, 32, 1], "size": [1.32, 2.45, 3.55], "cycle": [0.65, 0.59, 0.78, 0.28], "phase": 1.9583},
+      {"center": [7.7, 32, 1], "size": [1.32, 2.45, 3.55], "cycle": [0.65, 0.59, 0.78, 0.28], "phase": 0.5583},
+      {"center": [39.2, 64, 1], "size": [1.26, 2.48, 3.55], "cycle": [0.65, 0.59, 0.78, 0.28], "phase": 0.9583},
+      {"center": [56.7, 64, 1], "size": [1.26, 2.48, 3.55], "cycle": [0.65, 0.59, 0.78, 0.28], "phase": 0.3833}
     ],
     "heated": [
       {"platform": 11, "limit": 1.62, "section": 0},
@@ -127,18 +128,18 @@
       {"platform": 27, "limit": 1.65, "section": 2}
     ],
     "rocks": [
-      {"center": [64.57, 8.5, 1], "size": [1.35, 1.53], "safe": 1.38, "warning": 0.69, "height": 4.2, "gravity": 21, "phase": 0.2},
-      {"center": [63.4, 16.3, 1], "size": [1.47, 1.53], "safe": 1.38, "warning": 0.69, "height": 4.2, "gravity": 21, "phase": 0.93},
-      {"center": [64, 24.6, 1], "size": [3.09, 1.53], "safe": 1.38, "warning": 0.69, "height": 4.2, "gravity": 21, "phase": 1.72},
-      {"center": [51.5, 64, 1], "size": [1.43, 2.48], "safe": 1.38, "warning": 0.69, "height": 4.2, "gravity": 21, "phase": 1.59}
+      {"center": [64.57, 8.5, 1], "size": [1.35, 1.53], "safe": 0.9296, "warning": 0.69, "height": 4.2, "gravity": 21, "phase": 0.1667},
+      {"center": [63.4, 16.3, 1], "size": [1.47, 1.53], "safe": 0.9296, "warning": 0.69, "height": 4.2, "gravity": 21, "phase": 0.775},
+      {"center": [64, 24.6, 1], "size": [3.09, 1.53], "safe": 0.9296, "warning": 0.69, "height": 4.2, "gravity": 21, "phase": 1.4333},
+      {"center": [51.5, 64, 1], "size": [1.43, 2.48], "safe": 0.9296, "warning": 0.69, "height": 4.2, "gravity": 21, "phase": 1.325}
     ],
     "spikes": [
-      {"center": [0, 39.7, 1], "size": [2.41, 1.29], "safe": 1.1, "warning": 0.59, "active": 0.67, "phase": 0.77},
-      {"center": [0, 55.8, 1], "size": [2.41, 1.48], "safe": 1.1, "warning": 0.59, "active": 0.67, "phase": 1.76}
+      {"center": [0, 39.7, 1], "size": [2.41, 1.29], "safe": 0.7067, "warning": 0.59, "active": 0.67, "phase": 0.6417},
+      {"center": [0, 55.8, 1], "size": [2.41, 1.48], "safe": 0.7067, "warning": 0.59, "active": 0.67, "phase": 1.4667}
     ],
     "launchers": [
-      {"origin": [-3, 45.4, 1.8599999999999999], "direction": [1, 0, 0], "period": 1.48, "speed": 15.8, "range": 6.6, "warning": 0.68, "phase": 0},
-      {"origin": [3, 49.5, 1.8599999999999999], "direction": [-1, 0, 0], "period": 1.48, "speed": 15.8, "range": 6.6, "warning": 0.68, "phase": 0.83}
+      {"origin": [-3, 45.4, 1.8599999999999999], "direction": [1, 0, 0], "period": 1.184, "speed": 19.75, "range": 6.6, "warning": 0.68, "phase": 0.0},
+      {"origin": [3, 49.5, 1.8599999999999999], "direction": [-1, 0, 0], "period": 1.184, "speed": 19.75, "range": 6.6, "warning": 0.68, "phase": 0.664}
     ],
     "sections": [
       {"checkpoint": 0},
@@ -185,7 +186,7 @@
     "IJrun": 29,
     "IJstep": 30
   },
-  "medals": {"gold": [105, 21, 1, 1], "silver": [147, 13, 4, 4]},
+  "medals": {"gold": [79, 21, 1, 1], "silver": [120, 13, 4, 4]},
   "checkpoints": [0, 3, 6, 8],
   "spawn": {"platform": 0, "offset": [0, 0]},
   "finish": {"platform": 9, "offset": [0, 1.35], "heading": 0}

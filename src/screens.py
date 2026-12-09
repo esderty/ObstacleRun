@@ -234,8 +234,9 @@ class Screens:
         self._switch(Screen.MAIN)
 
     def request_clear_records(self) -> None:
+        key = self.game.catalog.courses[self.records_level].record_key
         if (self.current is Screen.RECORDS
-                and self.game.profile.records.get(self.records_level)):
+                and self.game.profile.records.get(key)):
             message = "Рекорды выбранного уровня обнулятся."
             self._confirm("Сбросить рекорды?", message,
                           "Сбросить рекорды", self._clear_records)

@@ -124,7 +124,7 @@ class RouteDriver:
                                  min(center[cross] + half, start[cross]))
                 dx, dy = abs(start.x - aim[0]), abs(start.y - aim[1])
                 length = max(dx, dy) + (sqrt(2) - 1) * min(dx, dy)
-                if length <= settings.MOVE_SPEED * (t - .03):
+                if length <= settings.AIR_MOVE_SPEED * (t - .03):
                     return aim
                 break
         return None
@@ -197,7 +197,7 @@ class CampaignTests(unittest.TestCase):
                     driver.hop(index)
                 driver.finish()
                 self.assertGreaterEqual(len(self.game.progress.checkpoints), 5)
-                self.assertTrue(90 <= self.game.progress.elapsed <= 150)
+                self.assertTrue(72 <= self.game.progress.elapsed <= 150)
                 earned.append(self.game.progress.coins)
         if len(earned) == 2:
             self.assertGreater(earned[1], earned[0])
@@ -229,7 +229,7 @@ class CampaignTests(unittest.TestCase):
             self.assertIs(driver.player.support, driver.level.start)
             driver.frame()
         driver.finish()
-        self.assertTrue(110 <= progress.elapsed <= 180)
+        self.assertTrue(88 <= progress.elapsed <= 180)
 
     def test_level_switch_lifecycle_camera_and_restart(self):
         game = self.game
@@ -279,7 +279,7 @@ class CampaignTests(unittest.TestCase):
             self.assertIs(result.medal, Medal.BRONZE)
             latest = CampaignStore(path, old).load()
             self.assertEqual(latest.records["islands-1"], previous)
-            self.assertEqual(latest.records["islands-2"].completions, 1)
+            self.assertEqual(latest.records[catalog.courses["islands-2"].record_key].completions, 1)
             self.assertTrue(catalog.available("islands-3", latest.completed))
             self.assertEqual(old.read_bytes(), before)
             data = json.loads(path.read_text(encoding="utf-8"))

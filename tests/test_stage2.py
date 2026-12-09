@@ -388,7 +388,7 @@ class StageTwoTests(unittest.TestCase):
         self.jump_to(12, 73.26)
         self.until(lambda: self.game.player.position.y >= 74.25, "w")
         pendulum = level.pendulums[0]
-        self.until(lambda: 0.36 <= pendulum.elapsed <= 0.47, "", seconds=4)
+        self.until(lambda: .106 <= pendulum.elapsed / pendulum.period <= .138, "", seconds=4)
         self.until(lambda: self.game.player.position.y >= 76.0, "w")
 
         self.walk_x(0.25)
@@ -455,7 +455,7 @@ class StageTwoTests(unittest.TestCase):
                 landing_y = (destination.origin[1] + offset
                              - destination.size[1] / 2 + .76)
             return (landing_y - player.position.y
-                    <= settings.MOVE_SPEED * (flight - .07))
+                    <= settings.AIR_MOVE_SPEED * (flight - .07))
 
         self.until(ready, "", seconds=7)
         self.fly_to(index, landing_y)

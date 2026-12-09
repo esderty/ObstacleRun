@@ -116,9 +116,10 @@ class MenuTests(unittest.TestCase):
         self.app._apply_controls_and_rendering()
         self.app._return_to_main()
         self.options_path.unlink(missing_ok=True)
-        key = self.game.level_id
-        self.game.profile = CampaignProgress({key: Records.from_json(LEGACY_RECORD)},
-                                             {key})
+        course = self.game.level.course
+        self.game.profile = CampaignProgress(
+            {course.record_key: Records.from_json(LEGACY_RECORD)}, {course.id},
+        )
         self.assertTrue(self.game.store.save(self.game.profile))
 
     def restore_display(self):
@@ -223,6 +224,8 @@ class MenuTests(unittest.TestCase):
 
     def test_previous_route_records_survive_new_times_and_clear(self):
         game = self.game
+        previous = Records.from_json(LEGACY_RECORD)
+        game.profile.records[game.level_id] = previous
         archived = self.archive_path.read_bytes()
         result = game.store.record(game.profile, game.level.course,
                                    RunProgress(elapsed=70))
@@ -230,10 +233,12 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(result.best_time, 70)
         self.click("Рекорды")
         self.assertIn("Предыдущая редакция трассы", self.texts())
+        self.assertTrue(any("Редакция 0.9.7" in line for line in self.texts()))
         self.assertTrue(any("01:00.00" in line for line in self.texts()))
         self.click("Сбросить рекорды")
         self.click("Сбросить рекорды")
         self.assertEqual(game.records, Records())
+        self.assertEqual(game.store.load().records[game.level_id], previous)
         self.assertEqual(self.archive_path.read_bytes(), archived)
 
     def test_campaign_menu_gates_and_advances(self):
@@ -338,7 +343,8 @@ class MenuTests(unittest.TestCase):
         self.click("Сбросить рекорды")
         self.assertIs(self.app.current, Screen.RECORDS)
         self.assertEqual(self.game.records, Records())
-        self.assertEqual(self.game.store.load().records.get(self.game.level_id, Records()), Records())
+        key = self.game.level.course.record_key
+        self.assertEqual(self.game.store.load().records.get(key, Records()), Records())
 
     def test_settings_apply_camera_quality_and_restore_defaults(self):
         self.click("Настройки")
@@ -465,8 +471,12 @@ class MenuTests(unittest.TestCase):
         self.assertIs(self.game.result.medal, Medal.SILVER)
         self.assertIn("Уровень пройден!", self.texts())
         self.assertIn("Серебро", self.texts())
+        self.assertIn("Условия получения медалей", self.texts())
+        self.assertIn("До медали «Золото»", self.texts())
+        self.assertIn("Бронза · Финиш достигнут", self.texts())
+        self.assertTrue(any(line.startswith("Падения -") for line in self.texts()))
         self.assertTrue(self.game.hud.left.is_hidden())
-        self.assertEqual(self.game.store.load().records[self.game.level_id].completions, 2)
+        self.assertEqual(self.game.store.load().records[self.game.level.course.record_key].completions, 2)
         self.game.menus.resize(0.70)
         self.game.hud.resize(0.70)
         self.assertLess(self.game.menus.root.get_sx(), 0.60)
@@ -474,7 +484,7 @@ class MenuTests(unittest.TestCase):
         self.assertIn("Выбор уровня", self.game.menus.buttons)
         self.assertIn("Следующий уровень", self.game.menus.buttons)
         self.assertIs(self.app.current, Screen.VICTORY)
-        self.assertEqual(self.game.store.load().records[self.game.level_id].completions, 2)
+        self.assertEqual(self.game.store.load().records[self.game.level.course.record_key].completions, 2)
         self.key("r")
         self.assertIs(self.app.current, Screen.PLAYING)
         self.assertEqual(self.game.progress.elapsed, 0)

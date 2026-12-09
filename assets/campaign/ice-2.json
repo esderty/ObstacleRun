@@ -3,7 +3,7 @@
   "number": "4-2",
   "name": "Хрупкий лёд",
   "biome": "ice",
-  "revision": 2,
+  "revision": 3,
   "layout": "route",
   "platforms": [
     [-4.45, 0.0, 2.14, 2.14, 1],
@@ -324,10 +324,10 @@
       {"center": [4.45, 71.4, 2.6], "size": [23.8, 19.5, 5.2], "direction": [-1, 0], "strength": 4.15, "period": 4.2, "duration": 1.65, "warning": 0.65, "phase": 1.85, "ground": true, "air": true}
     ],
     "icicles": [
-      {"center": [8.9, 62.2, 1], "size": [2.48, 2.48], "safe": 1.03, "warning": 0.68, "phase": 0.458},
-      {"center": [0.0, 71.1, 1], "size": [2.48, 2.48], "safe": 1.03, "warning": 0.68, "phase": 1.0712},
-      {"center": [13.35, 75.55, 1], "size": [2.48, 2.48], "safe": 1.03, "warning": 0.68, "phase": 1.6688},
-      {"center": [8.9, 80.0, 1], "size": [2.48, 2.48], "safe": 1.03, "warning": 0.68, "phase": 0.0776}
+      {"center": [8.9, 62.2, 1], "size": [2.48, 2.48], "safe": 0.6311, "warning": 0.68, "phase": 0.3817},
+      {"center": [0.0, 71.1, 1], "size": [2.48, 2.48], "safe": 0.6311, "warning": 0.68, "phase": 0.8927},
+      {"center": [13.35, 75.55, 1], "size": [2.48, 2.48], "safe": 0.6311, "warning": 0.68, "phase": 1.3907},
+      {"center": [8.9, 80.0, 1], "size": [2.48, 2.48], "safe": 0.6311, "warning": 0.68, "phase": 0.0647}
     ],
     "hints": [
       [1, "Выбирайте путь по плитам. Снежные островки выдерживают остановку."],
@@ -414,7 +414,7 @@
     "FinalSnow": 75,
     "Goal": 76
   },
-  "medals": {"gold": [100, 20, 1, 1], "silver": [155, 12, 4, 4]},
+  "medals": {"gold": [56, 20, 1, 1], "silver": [96, 12, 4, 4]},
   "spawn": {"platform": 1, "offset": [0, 0]},
   "finish": {"platform": 76, "offset": [0, 1.35], "heading": 0}
 }

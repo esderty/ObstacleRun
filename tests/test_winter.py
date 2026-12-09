@@ -141,7 +141,7 @@ class WinterComponents(unittest.TestCase):
                     actor.step(dt, movement, jump, (ice, snow), wind=wind)
 
                 step((1, 0))
-                self.assertLess(hypot(*actor.horizontal_velocity), .3)
+                self.assertLessEqual(hypot(*actor.horizontal_velocity), .30)
                 for _ in range(fps * count):
                     step(camera.movement(1, 0))
                 camera.node.set_h(90)
@@ -156,7 +156,7 @@ class WinterComponents(unittest.TestCase):
                 for _ in range(fps * count):
                     step(camera.movement(0, 0))
                 braking = actor.position.x - start.x
-                self.assertTrue(1.5 < braking < 2.5)
+                self.assertTrue(1.875 < braking < 3.125)
                 self.assertAlmostEqual(actor.position.y, start.y)
                 for _ in range(fps * count):
                     step((1, 0))
@@ -172,11 +172,11 @@ class WinterComponents(unittest.TestCase):
                 for _ in range(fps * count):
                     step((1, 0))
                 self.assertIs(actor.support, snow)
-                self.assertAlmostEqual(actor.horizontal_velocity[0], 3.99, places=5)
+                self.assertAlmostEqual(actor.horizontal_velocity[0], settings.MOVE_SPEED * .7, places=5)
                 actor.respawn((40, 0, 0), snow)
                 for _ in range(fps * count):
                     step((1, 0), (0, 4.7))
-                self.assertAlmostEqual(actor.position.x - 40, 3.82, delta=.055)
+                self.assertAlmostEqual(actor.position.x - 40, 4.775, delta=.07)
                 self.assertAlmostEqual(actor.wind_velocity[1], 1.49, delta=.02)
                 self.assertGreater(actor.position.y, 1)
                 start = actor.position.x
@@ -385,7 +385,7 @@ class WinterRuns(unittest.TestCase):
                                  ("FG2", "FG3", "FG4", "G")):
             a, b = d.deck(start), d.deck(finish)
             drop = a.origin[2] - b.origin[2]
-            reach = settings.MOVE_SPEED * (
+            reach = settings.AIR_MOVE_SPEED * (
                 settings.JUMP_SPEED + sqrt(settings.JUMP_SPEED ** 2 + 2 * settings.GRAVITY * drop)
             ) / settings.GRAVITY
             self.assertGreater(b.bounds.minimum[0] - a.bounds.maximum[0],

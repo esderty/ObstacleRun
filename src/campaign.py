@@ -311,7 +311,7 @@ class CampaignStore:
         if self.legacy is not None:
             old = RecordStore(self.legacy).load()
             if old.completions:
-                # Трасса 1-1 и её условия совпадают с 0.8.0. Счётчики копируются.
+                # Результат 0.8.0 относится к первой редакции трассы 1-1.
                 profile.records["islands-1"] = old
                 profile.completed.add("islands-1")
                 self.save(profile)

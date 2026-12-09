@@ -3,7 +3,7 @@
   "number": "4-1",
   "name": "Морозная тропа",
   "biome": "ice",
-  "revision": 2,
+  "revision": 3,
   "layout": "route",
   "platforms": [
     [0, 0, 6, 6, 1],
@@ -181,10 +181,10 @@
   ],
   "mechanisms": {
     "icicles": [
-      {"center": [25, 32, 1], "size": [1.65, 2.48], "safe": 0.9, "warning": 0.68, "phase": 0.0734},
-      {"center": [17, 32, 1], "size": [1.65, 2.48], "safe": 0.9, "warning": 0.68, "phase": 0.6606},
-      {"center": [8, 32, 1], "size": [1.65, 2.48], "safe": 0.9, "warning": 0.68, "phase": 1.2038},
-      {"center": [48.5, 64, 1], "size": [1.46, 2.78], "safe": 0.9, "warning": 0.68, "phase": 0.9249}
+      {"center": [25, 32, 1], "size": [1.65, 2.48], "safe": 0.5228, "warning": 0.68, "phase": 0.0612},
+      {"center": [17, 32, 1], "size": [1.65, 2.48], "safe": 0.5228, "warning": 0.68, "phase": 0.5505},
+      {"center": [8, 32, 1], "size": [1.65, 2.48], "safe": 0.5228, "warning": 0.68, "phase": 1.0032},
+      {"center": [48.5, 64, 1], "size": [1.46, 2.78], "safe": 0.5228, "warning": 0.68, "phase": 0.7708}
     ],
     "plates": [
       {"platform": 24, "offset": [0, -9.1], "targets": ["snow-gate"], "duration": 7.6, "hint": "Ворота открыты 7,6 с. Бегите по снегу до прохода."}
@@ -193,8 +193,8 @@
       {"id": "snow-gate", "center": [0, 57, 2.6], "size": [3, 0.72, 3.2]}
     ],
     "spikes": [
-      {"center": [39.2, 64, 1], "size": [1.18, 2.78], "safe": 1.05, "warning": 0.6, "active": 0.47, "phase": 0.2356},
-      {"center": [57.6, 64, 1], "size": [1.25, 2.78], "safe": 1.05, "warning": 0.6, "active": 0.47, "phase": 0.9759}
+      {"center": [39.2, 64, 1], "size": [1.18, 2.78], "safe": 0.6967, "warning": 0.6, "active": 0.47, "phase": 0.1963},
+      {"center": [57.6, 64, 1], "size": [1.25, 2.78], "safe": 0.6967, "warning": 0.6, "active": 0.47, "phase": 0.8133}
     ],
     "hints": [
       [0, "Лёд сохраняет инерцию. Отпустите клавишу заранее или затормозите обратным вводом."],
@@ -246,7 +246,7 @@
     "HIice3": 38,
     "IJrunway": 39
   },
-  "medals": {"gold": [117, 18, 1, 1], "silver": [158, 10, 4, 4]},
+  "medals": {"gold": [86, 18, 1, 1], "silver": [125, 10, 4, 4]},
   "spawn": {"platform": 0, "offset": [0, 0]},
   "finish": {"platform": 9, "offset": [0, 1.35], "heading": 0}
 }

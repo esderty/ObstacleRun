@@ -1,5 +1,6 @@
 {
   "id": "islands-1",
+  "revision": 2,
   "number": "1-1",
   "name": "Первое путешествие",
   "biome": "islands",
@@ -87,6 +88,6 @@
   ],
   "spawn": {"platform": 0, "offset": [0, -0.75]},
   "finish": {"platform": 46, "offset": [0, 1.1]},
-  "medals": {"gold": [82.0, 18, 1, 1], "silver": [115.0, 10, 4, 4]},
+  "medals": {"gold": [74, 18, 1, 1], "silver": [108, 10, 4, 4]},
   "layout": "linear"
 }

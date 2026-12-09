@@ -166,13 +166,35 @@ class FactoryDriver(RuinsDriver):
             px = tx + min(mx, max(-mx, dx))
             py = ty + min(my, max(-my, dy))
             u, v = abs(px - x), abs(py - y)
-            if max(u, v) + (sqrt(2) - 1) * min(u, v) < settings.MOVE_SPEED * (t - .033):
+            if max(u, v) + (sqrt(2) - 1) * min(u, v) < settings.AIR_MOVE_SPEED * (t - .033):
                 return px, py
             return None
         return None
 
 
 class FactoryComponents(unittest.TestCase):
+    def test_both_characters_run_faster_without_extending_the_jump(self):
+        from src.character import Character
+
+        root = NodePath("table")
+        floor = Platform(root, 0, (0, 0, 0), (20, 20))
+        actor = Player(root, floor)
+        dt = settings.MAX_PHYSICS_STEP
+        for character in Character:
+            with self.subTest(character=character):
+                actor.set_character(character)
+                actor.respawn((0, 0, 0), floor)
+                actor.step(dt, (0, 1), False, (floor,))
+                self.assertAlmostEqual(actor.position.y / dt, 7.125, places=5)
+                start = actor.position.y
+                actor.step(dt, (0, 1), True, (floor,))
+                peak = actor.position.z
+                while not actor.grounded:
+                    actor.step(dt, (0, 1), False, (floor,))
+                    peak = max(peak, actor.position.z)
+                self.assertAlmostEqual(actor.position.y - start, 4.845, places=4)
+                self.assertAlmostEqual(peak, 1.693, delta=.002)
+
     def test_belt_and_orbit_step_independently_of_frame_rate(self):
         for fps in (30, 60, 144):
             with self.subTest(fps=fps):
@@ -189,7 +211,8 @@ class FactoryComponents(unittest.TestCase):
                 self.assertAlmostEqual(actor.position.x, 2, places=5)
                 belt.advance(step, True)
                 actor.step(step, (1, 0), False, (floor,), ground_velocity=belt.velocity)
-                self.assertAlmostEqual(actor.position.x, 2 + 3.7 * step, places=5)
+                self.assertAlmostEqual(actor.position.x,
+                                       2 + (settings.MOVE_SPEED - belt.speed) * step, places=5)
                 x = actor.position.x
                 for i in range(8):
                     actor.step(step, (0, 0), i == 0, (floor,), ground_velocity=belt.velocity)

@@ -21,12 +21,31 @@ class Medal(IntEnum):
         return ("Бронза", "Серебро", "Золото")[self - 1]
 
 
+@dataclass(frozen=True)
+class MedalCheck:
+    field: str
+    limit: float | int
+    remaining: float | int
+
+    @property
+    def met(self) -> bool:
+        return self.remaining <= 0
+
+
+def medal_checks(progress: RunProgress, medal: Medal, targets) -> tuple[MedalCheck, ...]:
+    time, coins, falls, hits = targets[medal.name.lower()]
+    return (
+        MedalCheck("elapsed", time, progress.elapsed - time),
+        MedalCheck("coins", coins, coins - progress.coins),
+        MedalCheck("falls", falls, progress.falls - falls),
+        MedalCheck("hits", hits, progress.hits - hits),
+    )
+
+
 def grade_run(progress: RunProgress, targets=None) -> Medal:
     targets = targets or settings.MEDAL_TARGETS
     for medal in (Medal.GOLD, Medal.SILVER):
-        time, coins, falls, hits = targets[medal.name.lower()]
-        if (progress.elapsed <= time and progress.coins >= coins
-                and progress.falls <= falls and progress.hits <= hits):
+        if all(check.met for check in medal_checks(progress, medal, targets)):
             return medal
     return Medal.BRONZE
 

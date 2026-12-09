@@ -1,6 +1,6 @@
 
 #define MyAppName "Obstacle Run"
-#define MyAppVersion "0.9.7"
+#define MyAppVersion "0.9.7.1"
 #define MyAppPublisher "Artem Grudin"
 #define MyAppExeName "ObstacleRun.exe"
 #ifndef BuildRoot

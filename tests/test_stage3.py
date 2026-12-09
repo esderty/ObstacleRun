@@ -52,7 +52,7 @@ def play_extension(driver, capture=None, *, detours=False):
         cross(index, target_x, -1.82)
         driver.until(lambda: player.position.y >= cy - 0.90, "w")
         swing = game.level.pendulums[number]
-        driver.until(lambda: 0.36 <= swing.elapsed <= 0.47, "", seconds=4)
+        driver.until(lambda: .106 <= swing.elapsed / swing.period <= .138, "", seconds=4)
         driver.until(lambda: player.position.y >= cy + 0.88, "w")
 
     def boost(index, target_x):
@@ -68,7 +68,10 @@ def play_extension(driver, capture=None, *, detours=False):
     cross(19, -0.5)
     boost(20, -1.0)
     cross(22, -1.50)
-    cross(23, -1.60)
+    if detours:
+        cross(23, route[23].origin[0] - 1.10, .62)
+    else:
+        cross(23, -1.60)
     cross(24, -0.75)
     pendulum(25, 0.80, 1)
     cross(26, 1.10)
@@ -283,13 +286,15 @@ class StageThreeTests(unittest.TestCase):
                 total = len(self.game.level.coins)
                 self.assertLess(self.game.progress.coins, total)
                 self.assertEqual(self.game.records,
-                                 self.game.store.load().records[self.game.level_id])
+                                 self.game.store.load().records[self.game.level.course.record_key])
                 self.assertTrue(self.game.result.saved)
 
     def test_gold_route_with_optional_coins(self):
         self.driver.play_opening()
         play_extension(self.driver, detours=True)
-        self.assertEqual(self.game.result.medal, Medal.GOLD)
+        run = self.game.progress
+        self.assertEqual(self.game.result.medal, Medal.GOLD,
+                         (run.elapsed, run.coins, run.falls, run.hits))
 
 
 class RecordTests(unittest.TestCase):
