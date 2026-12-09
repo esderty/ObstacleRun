@@ -9,6 +9,7 @@ from panda3d.core import ClockObject, TextNode
 
 from src import settings
 from src.audio import EFFECTS, MUSIC
+from src.character import Character
 from src.effects import PARTICLE_QUALITY
 from src.game import ObstacleRun
 from src.preferences import Quality
@@ -46,6 +47,15 @@ def check_packaged_game(directory: Path, *, safe_render=False) -> None:
         _check(game.app.current is Screen.MAIN, "Main menu did not open")
         _check(not game.menus.page.is_empty() and not game.menus.page.is_hidden(),
                "Main menu is invisible")
+        picker = game.menus.character_picker
+        _check(picker is not None and picker.buffer is not None,
+               "Character preview did not open")
+        character = Character.TRAVELLER if safe_render else Character.TRAVELWOMAN
+        if character is Character.TRAVELWOMAN:
+            picker.right.commandFunc(None)
+        _check(picker.title.getText() == character.value
+               and game.app.store.load().character is character,
+               "Character choice did not persist")
         label = TextNode("release-font")
         label.set_font(game._font)
         _check(game._font.is_valid() and label.has_exact_character("Л"),
@@ -74,6 +84,8 @@ def check_packaged_game(directory: Path, *, safe_render=False) -> None:
             game.app.play(key)
             _check(game.app.current is Screen.PLAYING and game.level_id == key,
                    f"Cannot enter level: {key}")
+            _check(game.player.character is character and game.menus.character_picker is None,
+                   f"Wrong character or active preview in level: {key}")
             if loaded:
                 _check(old_root.is_empty(), f"Old level was not released: {key}")
             _check(len(game.level.platforms) == len(course.platforms),
@@ -91,6 +103,7 @@ def check_packaged_game(directory: Path, *, safe_render=False) -> None:
             game.task_mgr.step()
         _check(game.progress.falls == 1 and game.death is None, "Respawn did not complete")
         _check(game.player.support is game.level.start, "Player did not return to spawn")
+        _check(game.player.character is character, "Character changed after respawn")
         smart = replace(game.app.preferences.smart_camera, fov=85, return_delay=4.)
         performance = replace(game.app.preferences.performance, meter=True,
                               shadows=Quality.LOW, particles=Quality.LOW)
@@ -115,6 +128,7 @@ def check_packaged_game(directory: Path, *, safe_render=False) -> None:
         "version": settings.VERSION,
         "levels": loaded,
         "renderer": renderer,
+        "character": character.name,
         "pipeline": str(game.pipeline),
         "safe_render": safe_render,
         "processor": game.hardware.processor,

@@ -7,6 +7,7 @@ from enum import Enum, auto
 from src.calibration import Calibration
 from src.display import Display, VideoTrial
 from src.campaign import CAMPAIGN_FINALE
+from src.character import Character
 from src.preferences import AudioPreferences, Preferences, PreferencesStore
 from src.preferences import VideoMode
 
@@ -164,8 +165,16 @@ class Screens:
             if not self.game.catalog.available(level_id, self.game.profile.completed):
                 return
             self.game.load_level(level_id)
+        self.game.player.set_character(self.preferences.character)
         self.game.reset_run()
         self._switch(Screen.PLAYING)
+
+    def select_character(self, character):
+        if self.current is not Screen.MAIN:
+            return False
+        self.preferences = replace(self.preferences, character=character)
+        self.draft = replace(self.draft, character=character)
+        return self.store.save(self.preferences)
 
     def next_level(self) -> str | None:
         key = self.game.catalog.next(self.game.level_id)
@@ -219,6 +228,7 @@ class Screens:
 
     def _return_to_main(self) -> None:
         self.game.load_level(self.game.catalog.first)
+        self.game.player.set_character(Character.TRAVELLER)
         self.game.reset_run()
         self.game.camera_rig.update_menu(0.0)
         self._switch(Screen.MAIN)
@@ -280,7 +290,7 @@ class Screens:
             self._show()
 
     def reset_camera_settings(self) -> None:
-        defaults = Preferences()
+        defaults = Preferences(character=self.preferences.character)
         self.draft = replace(
             self.draft, sensitivity=defaults.sensitivity, invert_y=defaults.invert_y,
             camera_distance=defaults.camera_distance, camera_mode=defaults.camera_mode,

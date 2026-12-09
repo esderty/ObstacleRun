@@ -7,6 +7,7 @@ from direct.gui.DirectGui import DirectFrame
 from panda3d.core import TextNode
 
 from src import settings
+from src.character_picker import CharacterPicker
 from src.gui import (
     CARD, GOLD, INK, LINE, MEDAL_COLORS, MUTED, TEAL, WARNING, Widgets,
     format_time, medal_badge, rectangle, shade,
@@ -18,6 +19,7 @@ from src.settings_menu import build_settings
 
 class Menus:
     def __init__(self, aspect_root, screen_root, font, sound=None) -> None:
+        self.aspect_root = aspect_root
         self.root = aspect_root.attach_new_node("menus")
         self.scenic_shade = shade(screen_root, 0.91, 0.00)
         self.modal_shade = shade(screen_root, 0.57, 0.45)
@@ -29,8 +31,10 @@ class Menus:
         self.age = 0.0
         self.video_status = None
         self._video_text = None
+        self.character_picker = None
 
     def destroy(self) -> None:
+        self._close_character_picker()
         if self.page is not None:
             self.page.destroy()
         self.root.remove_node()
@@ -39,6 +43,8 @@ class Menus:
 
     def resize(self, aspect: float) -> None:
         self.aspect = aspect
+        if self.character_picker is not None:
+            self.character_picker.resize(aspect)
         if self.page is None:
             return
         if self.screen is Screen.MAIN:
@@ -51,6 +57,7 @@ class Menus:
         self.root.set_scale(min(1.0, max(0.3, (2 * aspect - 0.13) / width)))
 
     def show(self, app) -> None:
+        self._close_character_picker()
         if self.page is not None:
             self.page.destroy()
         self.page = None
@@ -89,6 +96,8 @@ class Menus:
         amount = 1.0 - (1.0 - self.age / 0.24) ** 3
         self.page.set_z(-0.027 * (1.0 - amount))
         self.page.set_color_scale(1, 1, 1, 0.10 + 0.90 * amount)
+        if self.character_picker is not None:
+            self.character_picker.update(dt)
         if self.video_status is not None and app.trial is not None:
             seconds = max(0, ceil(app.trial.remaining))
             keep = app.can_keep_video
@@ -103,6 +112,11 @@ class Menus:
 
     def _label(self, text, x, z, size, **kwargs):
         return self.widgets.label(self.page, text, x, z, size, **kwargs)
+
+    def _close_character_picker(self):
+        if self.character_picker is not None:
+            self.character_picker.destroy()
+            self.character_picker = None
 
     def _button(self, title, action, x, z, width, **kwargs):
         button = self.widgets.button(self.page, title, action, x, z, width,
@@ -141,6 +155,7 @@ class Menus:
                          0, -.686, 1.16, height=.10, size=.049)
         if app.message:
             self._label(app.message, 0, -0.737, 0.037, color=WARNING, wrap=32)
+        self.character_picker = CharacterPicker(self.aspect_root, app, self.widgets)
 
     def _campaign_complete(self, app):
         self._panel("Кампания завершена!")

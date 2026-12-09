@@ -13,6 +13,7 @@ from panda3d.core import unload_prc_file
 from main import ObstacleRun
 from src.camera import CameraMode, SmartCameraSettings
 from src.campaign import CampaignProgress
+from src.character import Character
 from src.display import Display, QUALITY_RANGES
 from src.preferences import Preferences, PreferencesStore, Quality, VideoMode
 from src.progress import RunProgress
@@ -67,6 +68,20 @@ class SettingsStorageTests(unittest.TestCase):
             )))
             self.assertTrue(store.save(upgraded))
             self.assertEqual(store.load(), upgraded)
+
+    def test_bad_character_value_defaults_without_resetting_other_preferences(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            store = PreferencesStore(path)
+            other = replace(Preferences(), camera_mode=CameraMode.ORBIT, fps_limit=90)
+            self.assertTrue(store.save(other))
+            stored = json.loads(path.read_text(encoding="utf-8"))
+            stored.pop("character")
+            for value in (None, [], "UNKNOWN"):
+                if value is not None:
+                    stored["character"] = value
+                path.write_text(json.dumps(stored), encoding="utf-8")
+                self.assertEqual(store.load(), other)
 
 
 class MenuTests(unittest.TestCase):
@@ -128,6 +143,40 @@ class MenuTests(unittest.TestCase):
 
     def active_tasks(self):
         return tuple(self.game.task_mgr.getTasksNamed("obstacle-run-update"))
+
+    def test_character_selection_survives_reload_and_releases_the_preview(self):
+        game = self.game
+        picker = game.menus.character_picker
+        self.assertEqual(picker.title.getText(), "Путешественник")
+        self.assertEqual(picker.counter.getText(), "1 / 2")
+        picker.left.commandFunc(None)
+        self.assertEqual(picker.title.getText(), "Путешественница")
+        self.assertEqual(picker.counter.getText(), "2 / 2")
+        self.assertIs(game.player.character, Character.TRAVELLER)
+        self.assertIs(self.app.store.load().character, Character.TRAVELWOMAN)
+        self.app.preferences = self.app.store.load()
+        buffer = picker.buffer
+        self.start_game()
+        self.assertIsNone(game.menus.character_picker)
+        if buffer is not None:
+            self.assertFalse(buffer.is_active())
+            self.assertNotIn(buffer, game.graphics_engine.get_windows())
+        self.assertIs(game.player.character, Character.TRAVELWOMAN)
+        model = game.player.traveller
+        game.progress.started = True
+        game._begin_death(falling=True)
+        self.frames(60)
+        self.assertIsNone(game.death)
+        self.assertIs(game.player.support, game.level.start)
+        self.assertIs(game.player.traveller, model)
+        game.reset_run()
+        self.assertIs(game.player.traveller, model)
+        self.app._return_to_main()
+        self.assertIs(game.player.character, Character.TRAVELLER)
+        picker = game.menus.character_picker
+        self.assertEqual(picker.counter.getText(), "2 / 2")
+        picker.right.commandFunc(None)
+        self.assertIs(self.app.store.load().character, Character.TRAVELLER)
 
     def test_main_menu_buttons_demo_and_repeatable_start(self):
         app = self.app

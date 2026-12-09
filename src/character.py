@@ -23,6 +23,18 @@ SOLE_HEIGHT = .039
 STANCE_FRACTION = .28
 
 
+class Character(Enum):
+    TRAVELLER = "Путешественник"
+    TRAVELWOMAN = "Путешественница"
+
+    def create_model(self, parent):
+        if self is Character.TRAVELWOMAN:
+            from src.travelwoman import Travelwoman
+
+            return Travelwoman(parent)
+        return Traveller(parent)
+
+
 class Motion(Enum):
     IDLE = auto()
     RUN = auto()

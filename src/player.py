@@ -5,7 +5,7 @@ from math import atan2, degrees, exp, hypot
 from panda3d.core import NodePath, Point3
 
 from src import settings
-from src.character import Traveller
+from src.character import Character
 from src.pads import ActionPad, PadKind
 from src.physics import PLAYER_BOUNDS, Box, approach_velocity, move_on_axis
 from src.platforms import Platform
@@ -14,8 +14,18 @@ from src.platforms import Platform
 class Player:
     def __init__(self, parent: NodePath, start: Platform) -> None:
         self.root = parent.attach_new_node("player")
-        self.traveller = Traveller(self.root)
+        self.character = Character.TRAVELLER
+        self.traveller = self.character.create_model(self.root)
         self.respawn(settings.SPAWN_POSITION, start)
+
+    def set_character(self, character: Character) -> None:
+        if character is self.character:
+            return
+        model = character.create_model(self.root)
+        model.root.set_h(self.traveller.root.get_h())
+        self.traveller.root.remove_node()
+        self.traveller = model
+        self.character = character
 
     @property
     def position(self) -> Point3:

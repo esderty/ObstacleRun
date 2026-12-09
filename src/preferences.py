@@ -7,6 +7,7 @@ from pathlib import Path
 
 from src import settings
 from src.camera import CameraMode, SmartCameraSettings
+from src.character import Character
 from src.storage import write_json
 
 
@@ -88,6 +89,7 @@ class Preferences:
     audio: AudioPreferences = AudioPreferences()
     smart_camera: SmartCameraSettings = SmartCameraSettings()
     performance: PerformancePreferences = PerformancePreferences()
+    character: Character = Character.TRAVELLER
 
 
 def _read_smart_camera(data) -> SmartCameraSettings:
@@ -137,6 +139,7 @@ class PreferencesStore:
                     or type(distance) not in (int, float)
                     or distance not in settings.CAMERA_DISTANCES):
                 return Preferences()
+            character = data.get("character")
             return Preferences(
                 VideoMode((width, height), fullscreen), vsync, fps,
                 Quality[data["quality"]], sensitivity, invert, distance,
@@ -144,6 +147,8 @@ class PreferencesStore:
                 AudioPreferences.from_json(data.get("audio")),
                 _read_smart_camera(data.get("smart_camera")),
                 PerformancePreferences.from_json(data.get("performance")),
+                Character.__members__.get(character, Character.TRAVELLER)
+                if isinstance(character, str) else Character.TRAVELLER,
             )
         except (OSError, ValueError, TypeError, KeyError, RecursionError):
             return Preferences()
@@ -163,4 +168,5 @@ class PreferencesStore:
             "audio": asdict(preferences.audio),
             "smart_camera": asdict(preferences.smart_camera),
             "performance": preferences.performance.to_json(),
+            "character": preferences.character.name,
         })
