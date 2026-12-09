@@ -3,7 +3,7 @@ from setuptools import setup
 
 setup(
     name="ObstacleRun",
-    version="0.9.5",
+    version="0.9.5.1",
     description="3D obstacle course platformer",
     author="Artem Grudin",
     packages=[],

@@ -229,6 +229,8 @@ class ObstacleRun(ShowBase):
         self.accept("escape", self.app.escape)
         self.accept("c", self._cycle_camera)
         self.accept("f", self._center_camera)
+        self.accept("mouse3", self._set_camera_drag, [True])
+        self.accept("mouse3-up", self._set_camera_drag, [False])
         self.accept("wheel_up", self._zoom_camera, [1])
         self.accept("wheel_down", self._zoom_camera, [-1])
 
@@ -251,6 +253,7 @@ class ObstacleRun(ShowBase):
     def clear_input(self) -> None:
         self.pressed_keys.clear()
         self.jump_requested = False
+        self.camera_rig.set_dragging(False)
         self._pointer_center = None
         if self.occlusion is not None:
             self.occlusion.reset()
@@ -344,6 +347,7 @@ class ObstacleRun(ShowBase):
     def _cycle_camera(self) -> None:
         if self.app.current is not Screen.PLAYING:
             return
+        self.camera_rig.set_dragging(False)
         self.camera_rig.cycle()
         self._pointer_center = None
         if self.occlusion is not None:
@@ -361,8 +365,14 @@ class ObstacleRun(ShowBase):
         if self._can_move:
             self.camera_rig.center()
 
+    def _set_camera_drag(self, held: bool) -> None:
+        if self.camera_rig.mode is not CameraMode.FOLLOW or (held and not self._can_move):
+            return
+        self.camera_rig.set_dragging(held)
+        self._pointer_center = None
+
     def _sample_pointer(self) -> None:
-        if not self._mouse_state:
+        if not self._mouse_state or not self.camera_rig.reads_pointer:
             return
         properties = self.win.get_properties()
         if (not properties.get_foreground()

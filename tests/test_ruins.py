@@ -192,7 +192,11 @@ class RuinsDriver(RouteDriver):
             origin = hazard.platform.origin
             if abs(origin[1-axis] - row) < .15 and abs(origin[2] - height) < .15:
                 beam = hazard in self.level.beams
-                radius = 2.49 if beam else .82
+                radius = .82
+                if beam:
+                    # Останавливаемся до досягаемости балки при любом её угле.
+                    radius = (hypot(*hazard.half_size[:2]) + settings.PLAYER_RADIUS
+                              + settings.MOVE_SPEED / self.stage.fps)
                 yield origin[axis] - radius, origin[axis] + radius, (
                     "beam" if beam else "pendulum"), hazard
 

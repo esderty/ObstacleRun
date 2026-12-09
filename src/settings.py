@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 WINDOW_TITLE = "Obstacle Run"
-VERSION = "0.9.5"
+VERSION = "0.9.5.1"
 PROJECT_DIRECTORY = (
     Path(sys.executable).resolve().parent if getattr(sys, "frozen", False)
     else Path(__file__).resolve().parents[1]
@@ -68,6 +68,7 @@ SMART_CAMERA_LEAD = 1.45
 SMART_CAMERA_LOOK_Z = -.65
 SMART_CAMERA_FOV = 76
 SMART_CAMERA_TURN_RATE = 3.4
+SMART_CAMERA_MAX_YAW = 60.0
 SMART_CAMERA_MOUSE_RATE = 18.
 SMART_CAMERA_RETURN = 2.5
 SMART_CAMERA_TIGHT_WIDTH = 2.35

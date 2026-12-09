@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from enum import Enum
-from math import atan2, cos, degrees, exp, hypot, radians, sin, sqrt
+from math import atan2, copysign, cos, degrees, exp, hypot, radians, sin, sqrt
 
 from panda3d.core import NodePath, Point3, Vec3
 
@@ -112,7 +112,9 @@ class CameraRig:
 
     def _aim_at(self, support, target):
         self._target = target
-        self.route_heading = self._bearing(support, target)
+        dx, dy = (b - a for a, b in zip(support.origin[:2], target.origin[:2]))
+        if hypot(dx, dy) > .1:
+            self.route_heading = self._bearing(support, target)
 
     @staticmethod
     def _bearing(source, target):
@@ -137,19 +139,19 @@ class CameraRig:
         candidates = self._targets(support)
         if len(candidates) == 1:
             self._aim_at(support, candidates[0])
-        elif not candidates and not (incoming if self._backtracking else outgoing):
-            self.route_heading = self._bearing(previous, support)
+        elif self._manual is None:
+            self.route_heading = self._view_angles()[0]
 
-    def _select_branch(self, position, support, dt) -> bool:
+    def _select_branch(self, position, support, dt, *, moving_by_choice):
         if self._target is not None and getattr(self._target, "bounds", True) is not None:
-            return True
+            return
         self._target = None
         candidates = self._targets(support)
         if len(candidates) == 1:
             self._aim_at(support, candidates[0])
-            return True
-        if not candidates:
-            return True
+            return
+        if not moving_by_choice or not candidates:
+            return
         origin = Point3(*support.origin)
         offset = position - origin
         offset.z = 0
@@ -173,8 +175,16 @@ class CameraRig:
         self._branch_candidate = choice
         if choice is not None and self._branch_time >= .16:
             self._aim_at(support, choice)
-            return True
-        return False
+
+    @property
+    def reads_pointer(self) -> bool:
+        return (self.mode is CameraMode.ORBIT or
+                (self.mode is CameraMode.FOLLOW and self._dragging))
+
+    def set_dragging(self, held: bool) -> None:
+        if self._dragging and not held and self._manual is not None:
+            self._manual_left = self.smart.return_delay
+        self._dragging = held
 
     def cycle(self) -> None:
         modes = tuple(CameraMode)
@@ -184,7 +194,7 @@ class CameraRig:
         self._set_fov()
 
     def drag(self, dx: int, dy: int) -> None:
-        if not (dx or dy):
+        if not self.reads_pointer or not (dx or dy):
             return
         direction = -1 if self.invert else 1
         if self.mode is CameraMode.ORBIT:
@@ -195,10 +205,10 @@ class CameraRig:
             self.elevation = min(high, max(low, target))
         elif self.mode is CameraMode.FOLLOW:
             heading, pitch = self._manual or self._view_angles()
-            heading = (heading + dx * self.sensitivity) % 360
+            # У свободной камеры yaw описывает орбиту, а heading — угол взгляда.
+            heading = (heading - dx * self.sensitivity) % 360
             pitch += dy * self.sensitivity * direction
             self._manual = (heading, max(10., min(65., pitch)))
-            self._manual_left = self.smart.return_delay
             self._centering = False
 
     def center(self):
@@ -234,10 +244,12 @@ class CameraRig:
                 (-forward.x * dx + forward.y * dy) / length)
 
     def snap_to(self, position: Point3) -> None:
+        self._dragging = False
         self._manual = None
         self._manual_left = 0.
         self._centering = False
         self._motion_origin = Point3(position)
+        self._motion_support = None
         self._framing = self._framing_candidate = 1.
         self._framing_time = 0.
         self._eye, self._focus = self._pose(position)
@@ -253,58 +265,62 @@ class CameraRig:
         eye, focus = self._pose(position)
         self._blend(eye, focus, dt)
 
-    def _stable_contact(self, support):
-        if support is None:
-            return self._support is None
-        surface = getattr(support, "traction", None)
-        return (support not in self._unstable
-                and getattr(surface, "kind", None) != "ice")
-
-    def _along_corridor(self, support, size):
-        if support is None or self._target is None or max(size) < 1.65 * min(size):
-            return False
-        direction = tuple(b - a for a, b in zip(support.origin[:2], self._target.origin[:2]))
-        axis = int(size[1] > size[0])
-        return abs(direction[axis]) > .1 and abs(direction[1 - axis]) <= .22 * abs(direction[axis])
+    def _ground_heading(self, support):
+        if support is None or self._target is None or support in self._unstable:
+            return self.route_heading
+        width, depth = support.size
+        if min(width, depth) >= settings.SMART_CAMERA_TIGHT_WIDTH:
+            return self.route_heading
+        dx, dy = (b - a for a, b in zip(support.origin[:2], self._target.origin[:2]))
+        # Продолговатый мост задаёт ось, даже если следующий настил немного сбоку.
+        if depth >= 1.65 * width and abs(dy) > .1 and abs(dy) >= 1.65 * abs(dx):
+            return 0. if dy > 0 else 180.
+        if width >= 1.65 * depth and abs(dx) > .1 and abs(dx) >= 1.65 * abs(dy):
+            return -90. if dx > 0 else 90.
+        return self.route_heading
 
     def _update_smart(self, position, support, dt):
         self._set_fov()
-        size = getattr(support, "size", (3., 3.))
-        stable = self._stable_contact(support)
-        safe = stable and min(size) >= settings.SMART_CAMERA_TIGHT_WIDTH
-        if safe and support is not None:
+        grounded = support is not None or self._support is None
+        same_ground = support is not None and support is self._motion_support
+        surface = getattr(support, "traction", None)
+        moving_by_choice = (same_ground and support not in self._unstable
+                            and getattr(surface, "kind", None) != "ice")
+        if moving_by_choice and self._target is None:
             velocity = (position - self._motion_origin) / dt
             self._pace += (velocity - self._pace) * (1 - exp(-8 * dt))
-            safe = self._select_branch(position, support, dt)
         else:
             self._pace = Vec3()
             self._branch_candidate = None
             self._branch_time = 0.
+        if support is not None:
+            self._select_branch(position, support, dt, moving_by_choice=moving_by_choice)
         self._motion_origin = Point3(position)
+        self._motion_support = support
 
-        self._manual_left = max(0., self._manual_left - dt)
-        if self.smart.auto_turn and safe and self._manual_left == 0:
+        if not self._dragging:
+            self._manual_left = max(0., self._manual_left - dt)
+        if self.smart.auto_turn and grounded and not self._dragging and self._manual_left == 0:
             self._manual = None
         heading, pitch = self._view_angles()
-        turn_rate = settings.SMART_CAMERA_TURN_RATE * self.smart.turn_speed
-        # На длинном настиле допустимо один раз выровняться по его оси.
-        # Для выхода из ручного режима по-прежнему требуется широкая опора.
-        corridor = stable and self._along_corridor(support, size)
+        turn_rate = settings.SMART_CAMERA_TURN_RATE
+        yaw_limit = settings.SMART_CAMERA_MAX_YAW * self.smart.turn_speed
         if self._manual is not None:
             heading, pitch = self._manual
             turn_rate = settings.SMART_CAMERA_MOUSE_RATE
-        elif self._centering or (self.smart.auto_turn and (safe or corridor)):
-            heading, pitch = self.route_heading, None
+            yaw_limit = None
+        elif self._centering or (self.smart.auto_turn and grounded and not self._dragging):
+            heading, pitch = self._ground_heading(support), None
         else:
-            # В прыжке и на сложной опоре фиксируем показанный азимут.
+            # В прыжке продолжаем сопровождать позицию с прежним азимутом.
             pitch = None
 
         self._adapt_frame(support, dt)
         eye, focus = self._smart_pose(position, heading, pitch)
-        self._blend(eye, focus, dt, turn_rate)
+        self._blend(eye, focus, dt, turn_rate, yaw_limit)
         if self._centering:
             yaw, _ = self._view_angles()
-            if abs((yaw - self.route_heading + 180) % 360 - 180) <= .6:
+            if abs((yaw - heading + 180) % 360 - 180) <= .6:
                 self._centering = False
 
     def _adapt_frame(self, support, dt):
@@ -333,7 +349,7 @@ class CameraRig:
             if self._framing_time >= settings.SMART_CAMERA_FRAME_DELAY:
                 self._framing = factor
 
-    def _blend(self, eye, focus, dt, turn_rate=settings.CAMERA_TURN_RATE):
+    def _blend(self, eye, focus, dt, turn_rate=settings.CAMERA_TURN_RATE, yaw_limit=None):
         # Экспоненциальная интерполяция сохраняет темп при разном FPS.
         blend = 1.0 - exp(-settings.CAMERA_FOLLOW_RATE * dt)
         old = self._eye - self._focus
@@ -341,7 +357,10 @@ class CameraRig:
         old_yaw = atan2(old.y, old.x)
         new_yaw = atan2(new.y, new.x)
         turn = (new_yaw - old_yaw + radians(180)) % radians(360) - radians(180)
-        yaw = old_yaw + turn * (1.0 - exp(-turn_rate * dt))
+        step = turn * (1.0 - exp(-turn_rate * dt))
+        if yaw_limit is not None:
+            step = copysign(min(abs(step), radians(yaw_limit) * dt), step)
+        yaw = old_yaw + step
         pitch = atan2(old.z, hypot(old.x, old.y))
         pitch += (atan2(new.z, hypot(new.x, new.y)) - pitch) * blend
         distance = old.length() + (new.length() - old.length()) * blend

@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from panda3d.core import NodePath, PerspectiveLens, Point3, Vec3, WindowProperties
 
+from src import settings
 from src.camera import CameraMode, CameraRig, SmartCameraSettings
 from src.game import ObstacleRun
 from src.screens import Screen
@@ -56,14 +57,14 @@ class CameraTests(unittest.TestCase):
         self.assertEqual(self.rig.route_heading, 0)
         self.rig.update(Point3(*east.origin), 1 / 60, east)
         self.assertEqual(self.rig.route_heading, 180)
-        for _ in range(180):
+        for _ in range(240):
             x, y = self.rig.movement(0, 1)
             view = self.camera.get_quat().get_forward()
             self.assertGreater(x * view.x + y * view.y, 0)
             self.rig.update(Point3(*east.origin), 1 / 60, east)
         self.assertAlmostEqual(self.rig.movement(0, 1)[1], -1, places=3)
         self.rig.update(position, .1, fork)
-        self.assertEqual(self.rig.route_heading, 180)
+        self.assertAlmostEqual(abs(self.rig.route_heading), 180, delta=.2)
 
     def test_short_turn_across_zero(self):
         self.rig.route_heading = 350
@@ -90,7 +91,7 @@ class CameraTests(unittest.TestCase):
             self.assertAlmostEqual(lens.get_hfov(), 76)
             rig.update(Point3(*b.origin), 1 / fps, b)
             self.assertGreater(rig.movement(0, 1)[1], .75)
-            for _ in range(fps - 1):
+            for _ in range(2 * fps - 1):
                 rig.update(Point3(*b.origin), 1 / fps, b)
             self.assertEqual(rig._framing, 1.08)
             self.assertGreater(rig.movement(0, 1)[0], .96)
@@ -101,7 +102,7 @@ class CameraTests(unittest.TestCase):
             self.assertLess((position - results[0][0]).length(), .09)
             self.assertAlmostEqual(direction[0], results[0][1][0], delta=.002)
 
-    def test_manual_priority_airborne_and_unsafe_supports_then_center(self):
+    def test_manual_priority_after_release_and_landing_then_center(self):
         start = Deck((0, 0, 0))
         narrow = Deck((4, 0, 0), (1.2, 4))
         moving = Deck((8, 0, 2))
@@ -113,29 +114,34 @@ class CameraTests(unittest.TestCase):
         rig.set_route(60, True, route, tuple((i, i + 1) for i in range(5)), (moving,))
         rig.anchor_route(start)
         rig.snap_to(Point3())
-        rig.drag(630, 45)
-        for _ in range(30):
+        rig.set_dragging(True)
+        rig.drag(-630, 45)
+        for _ in range(180):
             rig.update(Point3(), 1 / 60, start)
         held = rig.movement(0, 1)
         self.assertLess(held[0], -.25)
         self.assertGreater(rig._view_angles()[1], 35)
-        for support in (None, narrow, moving, ice):
-            position = rig.node.get_pos()
-            for _ in range(48):
-                target = Point3(2, 0, 1) if support is None else Point3(*support.origin)
-                rig.update(target, 1 / 60, support)
-            self.assertLess(abs(rig.movement(0, 1)[0] - held[0]), .02)
-            self.assertGreater((rig.node.get_pos() - position).length(), .2)
+        rig.set_dragging(False)
+        for support in (narrow, moving, ice):
+            rig.update(Point3(*support.origin), 1 / 60, support)
+            self.assertIsNotNone(rig._manual)
+        position = rig.node.get_pos()
+        for _ in range(170):
+            rig.update(Point3(15, 0, 3), 1 / 60, None)
+        self.assertLess(abs(rig.movement(0, 1)[0] - held[0]), .02)
+        self.assertGreater((rig.node.get_pos() - position).length(), .2)
         self.assertEqual(rig._manual_left, 0)
         rig.update(Point3(*land.origin), 1 / 60, land)
         self.assertIsNone(rig._manual)
         self.assertLess(rig.movement(0, 1)[0], -.15)
-        for _ in range(100):
+        for _ in range(180):
             rig.update(Point3(*land.origin), 1 / 60, land)
         self.assertGreater(rig.movement(0, 1)[1], .99)
         rig.configure(CameraMode.FOLLOW, .24, False, 1.,
                       replace(SmartCameraSettings(), auto_turn=False))
-        rig.drag(-400, 0)
+        rig.set_dragging(True)
+        rig.drag(400, 0)
+        rig.set_dragging(False)
         for _ in range(180):
             rig.update(Point3(*land.origin), 1 / 60, land)
         self.assertGreater(rig.movement(0, 1)[0], .98)
@@ -145,6 +151,51 @@ class CameraTests(unittest.TestCase):
         for _ in range(150):
             rig.update(Point3(*land.origin), 1 / 60, land)
         self.assertGreater(rig.movement(0, 1)[1], .99)
+
+    def test_known_exit_turns_with_bounded_speed_on_narrow_ice_and_moving_support(self):
+        start = Deck((0, 0, 0))
+        end = Deck((8, 6, 2))
+        for deck, moving in (
+            (Deck((0, 6, 0), (4.4, 1.8)), False),
+            (Deck((0, 6, 0), traction=SimpleNamespace(kind="ice")), False),
+            (Deck((0, 6, 0)), True),
+        ):
+            with self.subTest(deck=deck, moving=moving):
+                rig = self.rig
+                rig.set_route(60, True, (start, deck, end), ((0, 1), (1, 2)),
+                              (deck,) if moving else ())
+                rig.anchor_route(start)
+                rig.snap_to(Point3())
+                for _ in range(20):
+                    rig.update(Point3(0, 3, 1), 1 / 60, None)
+                    self.assertAlmostEqual(rig._view_angles()[0], 0, places=5)
+                for frame in range(130):
+                    before = rig._view_angles()[0]
+                    # Инерция или перенос направлены поперёк нужного выхода.
+                    rig.update(Point3(0, 6 - frame * .01, 0), 1 / 60, deck)
+                    turn = before - rig._view_angles()[0]
+                    self.assertGreaterEqual(turn, -.001)
+                    self.assertLessEqual(turn, settings.SMART_CAMERA_MAX_YAW / 60 + .001)
+                self.assertAlmostEqual(rig._view_angles()[0], -90, delta=3)
+
+    def test_manual_rotation_matches_orbit_on_both_axes(self):
+        def rotation(mode, invert, dx, dy):
+            rig = self.rig
+            rig.configure(mode, .24, invert, 1.)
+            rig.reset(Point3())
+            before = rig._view_angles()
+            rig.set_dragging(mode is CameraMode.FOLLOW)
+            rig.drag(dx, dy)
+            for _ in range(30):
+                rig.update(Point3(), 1 / 60)
+            return tuple(after - start for after, start in zip(rig._view_angles(), before))
+
+        for invert in (False, True):
+            for dx, dy, axis in ((30, 0, 0), (0, 20, 1)):
+                with self.subTest(invert=invert, axis=axis):
+                    smart = rotation(CameraMode.FOLLOW, invert, dx, dy)[axis]
+                    orbit = rotation(CameraMode.ORBIT, invert, dx, dy)[axis]
+                    self.assertGreater(smart * orbit, 1.)
 
     def test_fork_requires_a_world_space_choice_and_does_not_change_its_mind(self):
         start, fork, east, north = (
@@ -193,12 +244,18 @@ class CameraTests(unittest.TestCase):
                 return True
 
         win = FakeWindow()
-        game = SimpleNamespace(win=win, app=SimpleNamespace(current=Screen.PLAYING),
+        game = SimpleNamespace(win=win, app=SimpleNamespace(current=Screen.PLAYING), _can_move=True,
                                camera_rig=self.rig, _mouse_state=None, _pointer_center=None)
         with patch("src.game.GraphicsWindow", FakeWindow):
             ObstacleRun.sync_pointer(game)
             self.assertTrue(win.properties.get_cursor_hidden())
             self.assertEqual(win.properties.get_mouse_mode(), WindowProperties.M_confined)
+            ObstacleRun._sample_pointer(game)
+            self.assertIsNone(self.rig._manual)
+            win.x = 900
+            ObstacleRun._sample_pointer(game)
+            self.assertIsNone(self.rig._manual)
+            ObstacleRun._set_camera_drag(game, True)
             ObstacleRun._sample_pointer(game)
             self.assertIsNone(self.rig._manual)
             win.inside = False
@@ -209,6 +266,10 @@ class CameraTests(unittest.TestCase):
             ObstacleRun._sample_pointer(game)
             self.assertIsNotNone(self.rig._manual)
             before = self.rig._manual
+            ObstacleRun._set_camera_drag(game, False)
+            win.x = 850
+            ObstacleRun._sample_pointer(game)
+            self.assertEqual(self.rig._manual, before)
             win.properties.set_foreground(False)
             ObstacleRun.sync_pointer(game)
             self.assertFalse(win.properties.get_cursor_hidden())

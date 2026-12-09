@@ -370,7 +370,9 @@ class MenuTests(unittest.TestCase):
         self.click("Назад")
         self.key("escape")
         rig = self.game.camera_rig
+        self.key("mouse3")
         rig.drag(180, 15)
+        self.key("mouse3-up")
         self.frames(5)
         self.assertIsNotNone(rig._manual)
         self.game._begin_death(falling=True)

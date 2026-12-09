@@ -163,7 +163,7 @@ class HUD:
 
     def _set_camera(self, mode: CameraMode) -> None:
         if mode is CameraMode.FOLLOW:
-            helper = "Умная камера · Мышь · F для центрирования"
+            helper = "Умная камера · ПКМ для вращения · F для центрирования"
         elif mode is CameraMode.ORBIT:
             helper = "Свободная камера · Мышь · Колесо"
         elif mode is CameraMode.OVERVIEW:
