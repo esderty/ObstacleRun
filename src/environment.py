@@ -203,6 +203,7 @@ def _tree(parent, x, y, height, palette, rng):
                      (width * height, width * height, .66 * height),
                      tint(palette.leaves, .87 + number * .13),
                      sides=6, bands=2, phase=rng.random())
+    parent.flatten_strong()
 
 
 class Environment:
@@ -214,6 +215,7 @@ class Environment:
         self.platforms = platforms
         self.eye = Point3()
         self._scenery_dirty = True
+        self.shadow_mask = None
         self.time = 0.0
         self.quality = Quality.MEDIUM
         self.ruins = style.get("terrain") == "ruins"
@@ -335,9 +337,16 @@ class Environment:
         node.flatten_strong()
         self.clouds.append((node, position, moves))
 
-    def set_quality(self, quality):
+    def set_quality(self, quality, *, shadows=None):
         self.quality = quality
         self._scenery_dirty = True
+        if self.shadow_mask is not None:
+            for _, extras, _ in self.groups:
+                # В среднем пресете основания островов сохраняют тени.
+                if (shadows or quality) is Quality.HIGH:
+                    extras.show(self.shadow_mask)
+                else:
+                    extras.hide(self.shadow_mask)
         self.update(0, self.eye)
 
     def reset_motion(self):
@@ -346,13 +355,14 @@ class Environment:
         self.update(0, self.eye)
 
     def exclude_from_shadows(self, mask):
+        self.shadow_mask = mask
         for node, _, _ in self.clouds:
             node.hide(mask)
         for streak, _, _ in self.streams:
             streak.get_parent().hide(mask)
 
     def update(self, dt, eye):
-        refresh = self._scenery_dirty or self.eye != eye
+        refresh = self._scenery_dirty or (self.eye - eye).length_squared() >= 1
         if not refresh and not dt:
             return
         if refresh:
@@ -361,8 +371,8 @@ class Environment:
         self.time += dt
         quality = self.quality
         reach, detail_reach, grass_reach = {
-            Quality.LOW: (65, 0, 0),
-            Quality.MEDIUM: (115, 78, 24),
+            Quality.LOW: (58, 0, 0),
+            Quality.MEDIUM: (105, 63, 24),
             Quality.HIGH: (165, 140, 52),
         }[quality]
         for platform in self.platforms:

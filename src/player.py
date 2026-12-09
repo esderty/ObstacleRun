@@ -155,7 +155,7 @@ class Player:
         previous, current = platform.previous_bounds, platform.bounds
         if previous is None or current is None:
             return False
-        others = tuple(box for box in colliders if box is not current)
+        others = None
         for index, (axis, shift) in enumerate(shifts):
             # Для орбиты проверяем обе грани последовательно за один подшаг.
             offset = [0.0, 0.0, 0.0]
@@ -167,6 +167,8 @@ class Player:
                     previous = moved
                     continue
                 shift += relative[axis] - self._position[axis]
+            if others is None:
+                others = tuple(box for box in colliders if box is not current)
             move_on_axis(self._position, axis, shift, others)
             if self.bounds.overlaps(moved, tolerance=1e-8):
                 return True

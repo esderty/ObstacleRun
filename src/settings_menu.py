@@ -19,11 +19,14 @@ def build_settings(parent, widgets: Widgets, screens, button) -> None:
         ("Графика", "graphics", left, .48),
         ("Камера", "camera", -.54, .48),
         ("Звук", "audio", 0., .35),
+        ("Диагностика", "diagnostics", .40, .65),
     ):
         button(name, lambda tab=tab: app.show_settings_tab(tab), x, .441, width,
                style="primary" if app.settings_tab == tab else "standard", height=.094)
     if app.settings_tab == "audio":
         _build_audio(parent, widgets, app, button)
+    elif app.settings_tab == "diagnostics":
+        _build_diagnostics(parent, widgets, app)
     else:
         camera = app.settings_tab == "camera"
         _build_choices(parent, widgets, app, camera=camera)
@@ -34,6 +37,33 @@ def build_settings(parent, widgets: Widgets, screens, button) -> None:
     button("Применить", app.apply_settings, left, -.70, .55, style="primary")
     button("Сбросить настройки", app.reset_settings, -.45, -.70, .86)
     button("Назад", app.back, .58, -.70, .53)
+
+
+def _build_diagnostics(parent, widgets, app):
+    game = app.game
+    gpu = game.graphics
+    hardware = game.hardware
+    preset = app.preferences.quality.value
+    width, height = app.display.current_mode().size
+    mode = str(game.pipeline) if not game.pipeline.is_default() else "Однопоточный"
+    memory = f"{hardware.memory_bytes / 2**30:.1f} ГиБ" if hardware.memory_bytes else "—"
+    vram = f"{gpu.dedicated_bytes / 2**30:.1f} ГиБ" if gpu.dedicated_bytes else "—"
+    rows = (
+        ("Активная видеокарта", gpu.renderer or "—"),
+        ("Графический API", f"{gpu.api}  {gpu.version}".strip() or "—"),
+        ("Процессор", hardware.processor),
+        ("Доступные потоки CPU", str(hardware.available_processors or "—")),
+        ("ОЗУ / выделенная VRAM", f"{memory} / {vram}"),
+        ("Конвейер", mode),
+        ("Пресет и разрешение", f"{preset} · {width} × {height}"),
+    )
+    for index, (label, value) in enumerate(rows):
+        y = .275 - .105 * index
+        widgets.label(parent, label, -1.08, y, .039, color=MUTED)
+        widgets.label(parent, value, -.43, y, .040)
+    detected = ", ".join(adapter.name for adapter in hardware.adapters) or "—"
+    widgets.label(parent, "Обнаруженные адаптеры", -1.08, -.495, .039, color=MUTED)
+    widgets.label(parent, detected, -.43, -.495, .036)
 
 
 def _build_audio(parent, widgets, app, button):
@@ -105,6 +135,10 @@ def _build_choices(parent, widgets, screens, *, camera):
             return getattr(app.draft.video, field)
         if hasattr(app.draft.smart_camera, field):
             return getattr(app.draft.smart_camera, field)
+        if hasattr(app.draft.performance, field):
+            return getattr(app.draft.performance, field)
+        if field == "quality" and app.draft.performance.automatic:
+            return None
         return getattr(app.draft, field)
 
     def update(field, value):
@@ -118,6 +152,14 @@ def _build_choices(parent, widgets, screens, *, camera):
         elif hasattr(app.draft.smart_camera, field):
             smart = replace(app.draft.smart_camera, **{field: value})
             app.draft = replace(app.draft, smart_camera=smart)
+        elif field == "quality":
+            performance = replace(app.draft.performance, automatic=value is None,
+                                  calibration="")
+            app.draft = replace(app.draft, quality=value or app.draft.quality,
+                                performance=performance)
+        elif hasattr(app.draft.performance, field):
+            performance = replace(app.draft.performance, **{field: value})
+            app.draft = replace(app.draft, performance=performance)
         else:
             app.draft = replace(app.draft, **{field: value})
 
@@ -171,11 +213,23 @@ def _build_choices(parent, widgets, screens, *, camera):
     row("Предел кадров", "fps_limit", left, -0.219,
         lambda: settings.FPS_LIMITS,
         lambda limit: f"{limit} кадр/с" if limit else "Без лимита")
-    row("Качество", "quality", left, -0.350, lambda: Quality,
-        lambda value: value.value)
+    row("Качество", "quality", left, -.350, lambda: (*Quality, None),
+        lambda value: value.value if value else f"Авто · {app.preferences.quality.value}")
 
-    widgets.label(parent, "Верт. синхронизация действует после перезапуска.",
+    def override(value):
+        return value.value if value else "По пресету"
+
+    row("Тени", "shadows", right, .174, lambda: (None, *Quality),
+        lambda value: "Выкл." if value is Quality.LOW else override(value))
+    row("Частицы", "particles", right, .043, lambda: (None, *Quality), override)
+    row("Счётчик FPS", "meter", right, -.088, lambda: (False, True), enabled)
+    row("Конвейер", "safe_render", right, -.219, lambda: (False, True),
+        lambda value: "Безопасный" if value else "Авто")
+    widgets.button(parent, "Повторить автоподбор", app.request_calibration,
+                   right, -.350, .99, height=.085, size=.043)
+
+    widgets.label(parent, "Синхронизация и конвейер применяются после перезапуска.",
                   left, -0.463, 0.038, color=MUTED)
-    note = "Качество меняет тени, детали, частицы и дальность вида."
+    note = "Автоподбор выполняется в главном меню."
     widgets.label(parent, note, left, -0.523, 0.038, color=MUTED)
     refresh()

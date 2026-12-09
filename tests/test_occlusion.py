@@ -98,6 +98,10 @@ class OcclusionTests(unittest.TestCase):
         self.assertLess(surface.get_color_scale().w, .4)
         self.tick(fade, 1, self.support)
         self.assertEqual(surface.get_color_scale().w, 1)
+        moving.set_pos(-.85, 1.6, 1.35)
+        self.tick(fade, 32, self.support)
+        self.assertAlmostEqual(moving.get_color_scale().w, settings.OCCLUSION_ALPHA,
+                               delta=.002)
 
     def test_press_body_tracks_piston_and_preserves_warning(self):
         press = Press(self.world, id="p", center=(0, 3, 0), size=(3, 1.3, 3.55),

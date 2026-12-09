@@ -52,8 +52,8 @@ STYLES = {
     Effect.WIN: Burst(45, (1, .79, .37), 1.08, 3.3, 3.9, .111, 4.1),
 }
 PARTICLE_QUALITY = {
-    Quality.LOW: (42, .34),
-    Quality.MEDIUM: (104, .68),
+    Quality.LOW: (48, .25),
+    Quality.MEDIUM: (96, .50),
     Quality.HIGH: (192, 1.0),
 }
 

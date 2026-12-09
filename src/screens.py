@@ -4,6 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from enum import Enum, auto
 
+from src.calibration import Calibration
 from src.display import Display, VideoTrial
 from src.campaign import CAMPAIGN_FINALE
 from src.preferences import AudioPreferences, Preferences, PreferencesStore
@@ -45,6 +46,7 @@ class Screens:
         self.store = store
         self.preferences = preferences
         self.startup_vsync = preferences.vsync
+        self.startup_safe_render = preferences.performance.safe_render
         self.draft = preferences
         self.menu = menu
         self.stack = [Screen.MAIN]
@@ -53,6 +55,8 @@ class Screens:
         self.confirmation: Confirmation | None = None
         self.trial: VideoTrial | None = None
         self.message = ""
+        self._calibration = None
+        self._calibration_pending = display.native and preferences.performance.automatic
         self.selected_biome = game.level.course.biome
         self.records_level = game.level_id
         self._apply_controls_and_rendering()
@@ -82,6 +86,9 @@ class Screens:
                 self._restore_startup(current)
 
     def _show(self) -> None:
+        if self.current is not Screen.MAIN and self._calibration is not None:
+            self._calibration = None
+            self.apply_preset()
         self.game.clear_input()
         playing = self.current is Screen.PLAYING
         base = self.stack[0]
@@ -263,6 +270,15 @@ class Screens:
     def show_audio_settings(self, show: bool) -> None:
         self.show_settings_tab("audio" if show else "graphics")
 
+    def request_calibration(self):
+        self.draft = replace(self.draft, performance=replace(
+            self.draft.performance, automatic=True, calibration="",
+        ))
+        self.apply_settings()
+        if self.display.native and self.trial is None:
+            self.message = "Автоподбор начнётся в главном меню"
+            self._show()
+
     def reset_camera_settings(self) -> None:
         defaults = Preferences()
         self.draft = replace(
@@ -330,6 +346,36 @@ class Screens:
                     self.cancel_video()
         if self.menu is not None:
             self.menu.update(dt, self)
+        if self._calibration_pending and self.current is Screen.MAIN and self.trial is None:
+            self._sample_calibration(dt)
+
+    def _sample_calibration(self, dt):
+        preferences = self.preferences
+        if self._calibration is None:
+            trial = Calibration(
+                self.game.hardware, self.game.graphics, self.display.current_mode().size,
+                preferences.fps_limit,
+            )
+            if trial.key == preferences.performance.calibration:
+                self._calibration_pending = False
+                return
+            self._calibration = trial
+            self.apply_preset(trial.candidate)
+            return
+        trial = self._calibration
+        candidate = trial.candidate
+        selected = trial.sample(dt)
+        if selected is not None:
+            performance = replace(preferences.performance, calibration=trial.key)
+            self.preferences = self.draft = replace(
+                preferences, quality=selected, performance=performance,
+            )
+            self._calibration = None
+            self._calibration_pending = False
+            self.apply_preset()
+            self.store.save(self.preferences)
+        elif trial.candidate is not candidate:
+            self.apply_preset(trial.candidate)
 
     def _restore_startup(self, mode: VideoMode) -> None:
         self.trial = None
@@ -341,12 +387,15 @@ class Screens:
 
     def _commit(self, preferences: Preferences) -> None:
         self.preferences = self.draft = preferences
+        self._calibration = None
+        self._calibration_pending = self.display.native and preferences.performance.automatic
         self._apply_controls_and_rendering()
         self.game.audio.ui("ui_confirm")
         if not self.store.save(preferences):
             self.message = "Применено на время сеанса. Файл недоступен"
-        elif preferences.vsync != self.startup_vsync:
-            self.message = "Верт. синхронизация изменится после запуска"
+        elif (preferences.vsync != self.startup_vsync
+              or preferences.performance.safe_render != self.startup_safe_render):
+            self.message = "Настройки запуска вступят в силу после перезапуска"
         else:
             self.message = "Настройки сохранены"
         self._show()
@@ -359,5 +408,12 @@ class Screens:
             preferences.invert_y, preferences.camera_distance,
             preferences.smart_camera,
         )
-        self.display.apply_quality(preferences.quality)
+        self.apply_preset()
         self.display.apply_fps_limit(preferences.fps_limit)
+        self.game.show_performance_meter(preferences.performance.meter)
+
+    def apply_preset(self, quality=None):
+        preferences = self.preferences
+        self.display.apply_quality(quality or preferences.quality,
+                                   preferences.performance.shadows,
+                                   preferences.performance.particles)

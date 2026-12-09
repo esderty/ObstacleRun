@@ -90,7 +90,7 @@ class Display:
         props = self.window.get_rejected_properties()
         return props.has_size() or props.has_fullscreen()
 
-    def apply_quality(self, quality: Quality) -> None:
+    def apply_quality(self, quality: Quality, shadows=None, particles=None) -> None:
         near_fog, far_fog, far_clip = QUALITY_RANGES[quality]
         self.fog.set_linear_range(near_fog, far_fog)
         if self.lens is not None:
@@ -101,8 +101,11 @@ class Display:
         if quality is Quality.HIGH and samples > 0:
             antialias = AntialiasAttrib.M_multisample
         self.render.set_antialias(antialias)
-        for layer in self.visual_layers:
-            layer.set_quality(quality)
+        if self.visual_layers:
+            lighting, environment, effects = self.visual_layers
+            lighting.set_quality(shadows or quality)
+            environment.set_quality(quality, shadows=shadows)
+            effects.set_quality(particles or quality)
 
     def apply_fps_limit(self, cap: int) -> None:
         if self.native:

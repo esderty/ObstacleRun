@@ -3,12 +3,15 @@
 import json
 from dataclasses import replace
 from pathlib import Path
+from time import monotonic
 
 from panda3d.core import ClockObject, TextNode
 
 from src import settings
 from src.audio import EFFECTS, MUSIC
+from src.effects import PARTICLE_QUALITY
 from src.game import ObstacleRun
+from src.preferences import Quality
 from src.screens import Screen
 
 
@@ -17,13 +20,26 @@ def _check(condition: bool, message: str) -> None:
         raise RuntimeError(message)
 
 
-def check_packaged_game(directory: Path) -> None:
+def check_packaged_game(directory: Path, *, safe_render=False) -> None:
     directory = directory.resolve()
     directory.mkdir(exist_ok=False)
     record_path = directory / "campaign.json"
     preference_path = directory / "preferences.json"
-    game = ObstacleRun(record_path=record_path, preferences_path=preference_path)
+    game = ObstacleRun(record_path=record_path, preferences_path=preference_path,
+                       safe_render=safe_render)
     try:
+        deadline = monotonic() + 15
+        while game.app._calibration_pending and monotonic() < deadline:
+            game.task_mgr.step()
+        calibrated = game.app.store.load()
+        _check(calibrated.performance.automatic and bool(calibrated.performance.calibration),
+               "Automatic graphics calibration did not save its result")
+        _check(bool(game.graphics.renderer and game.graphics.version),
+               "The active graphics adapter could not be identified")
+        _check(bool(game.hardware.processor and game.hardware.available_processors),
+               "CPU information is unavailable")
+        _check(game.pipeline.is_default() and game.safe_render == safe_render,
+               "Unexpected rendering pipeline")
         game.clock.set_mode(ClockObject.M_non_real_time)
         game.clock.set_dt(1 / 60)
         game.task_mgr.step()
@@ -40,6 +56,12 @@ def check_packaged_game(directory: Path) -> None:
         _check(all(sound.length() > 0 for sound in
                    (*game.audio.music.values(), *game.audio.effects.values())),
                "Audio resources contain invalid samples")
+        game.app.open(Screen.SETTINGS)
+        game.app.show_settings_tab("diagnostics")
+        labels = {path.node().get_text()
+                  for path in game.menus.page.find_all_matches("**/+TextNode")}
+        _check(game.graphics.renderer in labels, "The diagnostics panel shows the wrong GPU")
+        game.app.back()
         loaded = []
         # Проверяем меню выбора и штатный доступ к последующим трассам.
         for key in game.catalog.order:
@@ -70,10 +92,16 @@ def check_packaged_game(directory: Path) -> None:
         _check(game.progress.falls == 1 and game.death is None, "Respawn did not complete")
         _check(game.player.support is game.level.start, "Player did not return to spawn")
         smart = replace(game.app.preferences.smart_camera, fov=85, return_delay=4.)
-        changed = replace(game.app.preferences, fps_limit=60, smart_camera=smart)
+        performance = replace(game.app.preferences.performance, meter=True,
+                              shadows=Quality.LOW, particles=Quality.LOW)
+        changed = replace(game.app.preferences, fps_limit=60, smart_camera=smart,
+                          performance=performance)
         game.app._commit(changed)
         _check(game.app.store.load() == changed, "Preferences did not round-trip")
         _check(game.camLens.get_hfov() == 85, "Smart camera settings did not apply")
+        _check(game.lighting.shadow_size == 0 and
+               game.effects.density == PARTICLE_QUALITY[Quality.LOW][1] and
+               game._frame_meter is not None, "Independent visual settings did not apply")
         _check(game.store.load().completed == set(loaded), "Campaign did not round-trip")
         if game.profile.finished:
             game.app.victory()
@@ -87,6 +115,14 @@ def check_packaged_game(directory: Path) -> None:
         "version": settings.VERSION,
         "levels": loaded,
         "renderer": renderer,
+        "pipeline": str(game.pipeline),
+        "safe_render": safe_render,
+        "processor": game.hardware.processor,
+        "processors": game.hardware.available_processors,
+        "adapters": [adapter.name for adapter in game.hardware.adapters],
+        "opengl": game.graphics.version,
+        "preset": calibrated.quality.name,
+        "calibrated": True,
         "audio": "OpenAL",
         "font": "Noto Sans",
         "saves": True,

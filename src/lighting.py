@@ -14,7 +14,7 @@ from src.preferences import Quality
 
 
 SHADOW_MASK = BitMask32.bit(3)
-SHADOW_PRESETS = {Quality.MEDIUM: (512, 25.0), Quality.HIGH: (1024, 34.0)}
+SHADOW_PRESETS = {Quality.MEDIUM: (512, 22.0), Quality.HIGH: (1024, 34.0)}
 
 
 class SceneLight:

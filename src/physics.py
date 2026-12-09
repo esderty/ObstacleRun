@@ -79,30 +79,30 @@ def move_on_axis(
 
     body_min = [p + edge for p, edge in zip(position, PLAYER_BOUNDS.minimum)]
     body_max = [p + edge for p, edge in zip(position, PLAYER_BOUNDS.maximum)]
-    other_axes = tuple(index for index in range(3) if index != axis)
+    side, height = ((1, 2), (0, 2), (0, 1))[axis]
     tolerance = 1e-8
     allowed = distance
     hit = None
+    forward = distance > 0
 
     for obstacle in obstacles:
-        if any(
-            body_max[index] <= obstacle.minimum[index] + tolerance
-            or body_min[index] >= obstacle.maximum[index] - tolerance
-            for index in other_axes
-        ):
-            continue
-
-        # Проверяем весь путь между кадрами, включая точное касание грани.
-        if distance > 0:
+        # Отбрасываем далёкие грани до проверки перекрытия на двух осях.
+        if forward:
             gap = obstacle.minimum[axis] - body_max[axis]
-            if -tolerance <= gap <= allowed:
-                allowed = max(0.0, gap)
-                hit = obstacle
+            if not -tolerance <= gap <= allowed:
+                continue
         else:
             gap = obstacle.maximum[axis] - body_min[axis]
-            if allowed <= gap <= tolerance:
-                allowed = min(0.0, gap)
-                hit = obstacle
+            if not allowed <= gap <= tolerance:
+                continue
+        low, high = obstacle.minimum, obstacle.maximum
+        if (body_max[side] <= low[side] + tolerance
+                or body_min[side] >= high[side] - tolerance
+                or body_max[height] <= low[height] + tolerance
+                or body_min[height] >= high[height] - tolerance):
+            continue
+        allowed = max(0.0, gap) if forward else min(0.0, gap)
+        hit = obstacle
 
     position[axis] += allowed
     return hit

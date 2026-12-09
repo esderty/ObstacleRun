@@ -3,7 +3,7 @@
 from collections import Counter
 
 from panda3d.core import (
-    BitMask32, CollisionBox, CollisionHandlerQueue, CollisionNode, CollisionPolygon,
+    BitMask32, BoundingBox, CollisionBox, CollisionHandlerQueue, CollisionNode, CollisionPolygon,
     CollisionSegment, CollisionTraverser, ColorScaleAttrib, DepthWriteAttrib,
     GeomNode, GeomVertexReader, NodePath, Point2, Point3, TransparencyAttrib,
 )
@@ -117,14 +117,19 @@ class CameraOcclusion:
             if not node.get_num_solids():
                 continue
             kinetic = visual.find_net_tag("occlusion-motion")
+            local_bounds = node.get_bounds().make_copy() if kinetic else None
             parent = self.root
             if not kinetic:
                 bounds = visual.get_tight_bounds(self.scene)
                 center = (bounds[0] + bounds[1]) * .5
                 cell = tuple(int(axis // 16) for axis in center)
                 if cell not in cells:
-                    cells[cell] = self.root.attach_new_node("occlusion-cell")
-                parent = cells[cell]
+                    parent = self.root.attach_new_node("occlusion-cell")
+                    cells[cell] = (parent, Point3(bounds[0]), Point3(bounds[1]))
+                parent, low, high = cells[cell]
+                for axis in range(3):
+                    low[axis] = min(low[axis], bounds[0][axis])
+                    high[axis] = max(high[axis], bounds[1][axis])
             proxy = parent.attach_new_node(node)
             proxy.set_mat(visual.get_mat(self.scene))
             tag = visual.get_tag(TAG)
@@ -132,7 +137,11 @@ class CameraOcclusion:
             part = FadePart(visual, proxy, support)
             self.parts[proxy] = part
             if kinetic:
-                self.moving.append(part)
+                self.moving.append((part, local_bounds))
+        self.cells = tuple(cells.values())
+        self.near_cells = {node for node, _, _ in self.cells}
+        self.projection = None
+        self.screen_rays = ()
         self.active = set()
         self.hits = set()
         self.until_probe = 0.0
@@ -151,6 +160,8 @@ class CameraOcclusion:
         self.root.remove_node()
         self.parts.clear()
         self.moving.clear()
+        self.cells = ()
+        self.near_cells.clear()
 
     def update(self, camera, lens, player, support, dt):
         for part in tuple(self.active):
@@ -193,10 +204,33 @@ class CameraOcclusion:
         depth = camera.get_relative_point(self.scene, targets[1]).y
         # Короткие отрезки заканчиваются перед персонажем, даже вблизи камеры.
         foreground = max(0.0, min(settings.OCCLUSION_FOREGROUND, depth))
-        for x, z in SCREEN:
-            near, far = Point3(), Point3()
-            lens.extrude(Point2(x, z), near, far)
-            targets.append(matrix.xform_point(far * (foreground / far.y)))
+        projection = lens.get_projection_mat()
+        if projection != self.projection:
+            self.projection = projection
+            rays = []
+            for x, z in SCREEN:
+                near, far = Point3(), Point3()
+                lens.extrude(Point2(x, z), near, far)
+                rays.append(far / far.y)
+            self.screen_rays = tuple(rays)
+        targets.extend(matrix.xform_point(ray * foreground) for ray in self.screen_rays)
+        # Ограничиваем обход полным объёмом отрезков, включая ближние лучи.
+        low_x, low_y, low_z = (min(eye[i], *(point[i] for point in targets)) for i in range(3))
+        high_x, high_y, high_z = (max(eye[i], *(point[i] for point in targets)) for i in range(3))
+        margin = .001
+        near_cells = {
+            cell for cell, low, high in self.cells
+            if low.x <= high_x + margin and high.x >= low_x - margin
+            and low.y <= high_y + margin and high.y >= low_y - margin
+            and low.z <= high_z + margin and high.z >= low_z - margin
+        }
+        for cell in self.near_cells - near_cells:
+            cell.stash()
+        for cell in near_cells - self.near_cells:
+            cell.unstash()
+        self.near_cells = near_cells
+        volume = BoundingBox(Point3(low_x - margin, low_y - margin, low_z - margin),
+                             Point3(high_x + margin, high_y + margin, high_z + margin))
         for node, target in zip(self.rays, targets):
             # При резком переносе персонаж может оказаться позади ещё догоняющей камеры.
             if target.almost_equal(eye, 1e-6):
@@ -210,8 +244,16 @@ class CameraOcclusion:
             else:
                 ray.set_point_a(eye)
                 ray.set_point_b(target)
-        for part in self.moving:
-            part.proxy.set_mat(part.visual.get_mat(self.scene))
+        for part, local_bounds in self.moving:
+            transform = part.visual.get_mat(self.scene)
+            bounds = local_bounds.make_copy()
+            bounds.xform(transform)
+            if volume.contains(bounds):
+                if part.proxy.is_stashed():
+                    part.proxy.unstash()
+                part.proxy.set_mat(transform)
+            elif not part.proxy.is_stashed():
+                part.proxy.stash()
         self.traverser.traverse(self.root)
         body, screen = set(), {}
         for contact in self.queue.get_entries():

@@ -47,6 +47,35 @@ class AudioPreferences:
 
 
 @dataclass(frozen=True)
+class PerformancePreferences:
+    automatic: bool = False
+    calibration: str = ""
+    meter: bool = False
+    shadows: Quality | None = None
+    particles: Quality | None = None
+    safe_render: bool = False
+
+    @classmethod
+    def from_json(cls, data):
+        if not isinstance(data, dict):
+            return cls()
+        flags = {name: data.get(name) is True for name in ("automatic", "meter", "safe_render")}
+        calibration = data.get("calibration")
+        flags["calibration"] = calibration if isinstance(calibration, str) else ""
+        for name in ("shadows", "particles"):
+            value = data.get(name)
+            flags[name] = Quality.__members__.get(value) if isinstance(value, str) else None
+        return cls(**flags)
+
+    def to_json(self):
+        data = asdict(self)
+        for name in ("shadows", "particles"):
+            quality = getattr(self, name)
+            data[name] = quality.name if quality is not None else None
+        return data
+
+
+@dataclass(frozen=True)
 class Preferences:
     video: VideoMode = VideoMode()
     vsync: bool = True
@@ -58,6 +87,7 @@ class Preferences:
     camera_mode: CameraMode = CameraMode.FOLLOW
     audio: AudioPreferences = AudioPreferences()
     smart_camera: SmartCameraSettings = SmartCameraSettings()
+    performance: PerformancePreferences = PerformancePreferences()
 
 
 def _read_smart_camera(data) -> SmartCameraSettings:
@@ -113,6 +143,7 @@ class PreferencesStore:
                 CameraMode[data["camera_mode"]],
                 AudioPreferences.from_json(data.get("audio")),
                 _read_smart_camera(data.get("smart_camera")),
+                PerformancePreferences.from_json(data.get("performance")),
             )
         except (OSError, ValueError, TypeError, KeyError, RecursionError):
             return Preferences()
@@ -131,4 +162,5 @@ class PreferencesStore:
             "camera_mode": preferences.camera_mode.name,
             "audio": asdict(preferences.audio),
             "smart_camera": asdict(preferences.smart_camera),
+            "performance": preferences.performance.to_json(),
         })

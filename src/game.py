@@ -1,6 +1,6 @@
 """Сборка приложения Panda3D и игровой цикл."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import ceil
 from pathlib import Path
 
@@ -19,6 +19,7 @@ from src import settings
 from src.audio import GameAudio
 from src.campaign import CampaignStore, Catalog
 from src.camera import CameraMode, CameraRig
+from src.hardware import inspect_graphics, inspect_system, select_pipeline
 from src.display import Display
 from src.effects import Effect, Effects
 from src.environment import Sky
@@ -52,6 +53,8 @@ class ObstacleRun(ShowBase):
         route08_path: Path | None = None,
         preferences_path: Path | None = None,
         audio_enabled: bool | None = None,
+        safe_render: bool = False,
+        benchmark_pipeline: str | None = None,
     ) -> None:
         project = settings.PROJECT_DIRECTORY
         preference_store = PreferencesStore(
@@ -60,6 +63,13 @@ class ObstacleRun(ShowBase):
         preferences = preference_store.load()
         width, height = settings.WINDOW_SIZE
         native = window_type not in ("none", "offscreen")
+        if native and not preference_store.path.exists():
+            preferences = replace(preferences, performance=replace(
+                preferences.performance, automatic=True,
+            ))
+        self.hardware = inspect_system()
+        self.safe_render = safe_render or preferences.performance.safe_render
+        pipeline = select_pipeline(benchmark_pipeline, safe=self.safe_render)
         self._use_audio = native if audio_enabled is None else audio_enabled
         samples = 4 if native else 0
         load_prc_file_data(
@@ -69,9 +79,16 @@ class ObstacleRun(ShowBase):
             f"sync-video {int(preferences.vsync)}\n"
             f"framebuffer-multisample {int(native)}\n"
             f"multisamples {samples}\n"
+            f"threading-model {pipeline}\n"
             "audio-library-name p3openal_audio",
         )
         super().__init__(windowType=window_type)
+        self.graphics = inspect_graphics(self.win.get_gsg() if self.win else None,
+                                         self.hardware.adapters)
+        self.pipeline = self.graphics_engine.get_threading_model()
+        self._frame_meter = None
+        self._meter_time = 0.0
+        self._meter_frames = 0
         self.disable_mouse()
         self.catalog = Catalog()
         self.level_id = self.catalog.first
@@ -189,7 +206,7 @@ class ObstacleRun(ShowBase):
                 self.sky = Sky(self.render, biome.style)
                 self.sky.root.hide(SHADOW_MASK)
         self.app.display.visual_layers = (self.lighting, level.environment, self.effects)
-        self.app.display.apply_quality(self.app.preferences.quality)
+        self.app.apply_preset()
         self._register_audio_sources()
         if self.hud is not None:
             self._build_hud()
@@ -417,6 +434,7 @@ class ObstacleRun(ShowBase):
 
     def destroy(self) -> None:
         self.task_mgr.remove("obstacle-run-update")
+        self.show_performance_meter(False)
         if hasattr(self, "audio"):
             self.audio.close()
         if self.hud is not None:
@@ -450,7 +468,31 @@ class ObstacleRun(ShowBase):
                 if self.effects.particles:
                     self.effects.clear()
             self.audio.update(dt)
+            if self._frame_meter is not None:
+                self._meter_time += frame_time
+                self._meter_frames += 1
+                if self._meter_time >= .25:
+                    fps = self._meter_frames / self._meter_time
+                    self._frame_meter.setText(f"{fps:.0f} FPS  ·  {1000 / fps:.1f} мс")
+                    self._meter_time = 0.0
+                    self._meter_frames = 0
         return task.cont
+
+    def show_performance_meter(self, enabled):
+        if enabled and self.hud is not None and self._frame_meter is None:
+            from direct.gui.OnscreenText import OnscreenText
+            from panda3d.core import TextNode
+
+            self._frame_meter = OnscreenText(
+                parent=self.a2dTopRight, pos=(-.07, -.15), scale=.041,
+                align=TextNode.A_right, font=self._font, fg=(1, 1, 1, 1),
+                shadow=(0, 0, 0, 1), mayChange=True,
+            )
+        elif not enabled and self._frame_meter is not None:
+            self._frame_meter.destroy()
+            self._frame_meter = None
+            self._meter_time = 0.0
+            self._meter_frames = 0
 
     def _advance_play(self, dt: float, frame_time: float) -> None:
         self._sample_pointer()

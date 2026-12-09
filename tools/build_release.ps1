@@ -84,6 +84,8 @@ try {
             throw "Missing runtime file: $name"
         }
     }
+    & $python 'tools/verify_gpu_exports.py' (Join-Path $app 'ObstacleRun.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'Missing discrete GPU preference in the packaged EXE.' }
     foreach ($name in @('records.json', 'records-route-08.json', 'campaign-save.json', 'settings.json')) {
         if (Test-Path -LiteralPath (Join-Path $app $name)) { throw "Private file in build: $name" }
     }
@@ -104,8 +106,9 @@ try {
         $env:LOCALAPPDATA = $env:APPDATA = $smokeRoot
         foreach ($attempt in 1..2) {
             $profile = Join-Path $smokeRoot "run-$attempt"
+            $safe = if ($attempt -eq 2) { ' --safe-render' } else { '' }
             $process = Start-Process -FilePath (Join-Path $app 'ObstacleRun.exe') `
-                -ArgumentList "--smoke-test `"$profile`"" -WorkingDirectory $smokeRoot `
+                -ArgumentList "--smoke-test `"$profile`"$safe" -WorkingDirectory $smokeRoot `
                 -WindowStyle Hidden -PassThru
             if (!$process.WaitForExit(120000)) {
                 $process.Kill()
@@ -116,10 +119,11 @@ try {
             }
             $report = Get-Content -Raw -LiteralPath (Join-Path $profile 'report.json') | ConvertFrom-Json
             if ($report.version -ne $version -or !$report.saves -or !$report.respawn -or
+                !$report.calibrated -or !$report.renderer -or $report.safe_render -ne ($attempt -eq 2) -or
                 ($report.levels -join ',') -ne ($expectedLevels -join ',')) {
                 throw "Invalid packaged EXE report: $profile"
             }
-            Write-Output "EXE smoke $attempt OK: $($report.levels.Count) levels; $($report.renderer)"
+            Write-Output "EXE smoke $attempt OK: $($report.levels.Count) levels; $($report.renderer); $($report.pipeline); $($report.preset)"
         }
     } finally {
         $env:LOCALAPPDATA = $originalAppData
